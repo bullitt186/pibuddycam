@@ -5,6 +5,10 @@ on:
   push:
     branches: ["**"]
   pull_request:
+  # Nightly run of the release profile (repo-kit ADR-0012).
+  schedule:
+    - cron: "37 2 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -187,6 +191,8 @@ jobs:
   # instead of a silent skip.
   console-e2e:
     name: console end-to-end (chromium)
+    # Release profile (repo-kit ADR-0012): release pull requests and the nightly run only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
