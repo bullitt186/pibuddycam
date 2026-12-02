@@ -218,7 +218,7 @@ class WizardSession:
         self.wifi = {}
         self.fingerprint = ''
         self.hostname = ''
-        self.mqtt = {'enabled': False, 'uri': '', 'username': '', 'password': ''}
+        self.mqtt = {'enabled': False, 'uri': '', 'username': '', 'password': '', 'ca_file': ''}
         self.wifi_scan_results = []
         self.imager_values = dict(imager_values or {})
 
@@ -304,7 +304,13 @@ class WizardSession:
         elif step == 'fingerprint':
             self.fingerprint = self._derived_fingerprint()
         elif step == 'mqtt':
-            self.mqtt = {'enabled': False, 'uri': DEFAULT_MQTT_URI, 'username': '', 'password': ''}
+            self.mqtt = {
+                'enabled': False,
+                'uri': DEFAULT_MQTT_URI,
+                'username': '',
+                'password': '',
+                'ca_file': '',
+            }
 
     # -- step handlers ------------------------------------------------------- #
 
@@ -489,7 +495,13 @@ class WizardSession:
         uri = data.get('uri', '')
         username = data.get('username', '')
         password = data.get('password', '')
-        for name, value in (('uri', uri), ('username', username), ('password', password)):
+        ca_file = data.get('ca_file', '')
+        for name, value in (
+            ('uri', uri),
+            ('username', username),
+            ('password', password),
+            ('ca_file', ca_file),
+        ):
             if value is None:
                 value = ''
             if not isinstance(value, str):
@@ -505,7 +517,7 @@ class WizardSession:
             except config_schema.ConfigError as e:
                 return False, str(e)
         if enabled and data.get('test') and self.mqtt_tester is not None:
-            ok, reason = self._test_mqtt(uri, username, password)
+            ok, reason = self._test_mqtt(uri, username, password, ca_file)
             if not ok:
                 return False, reason
         self.mqtt = {
@@ -513,10 +525,11 @@ class WizardSession:
             'uri': uri or DEFAULT_MQTT_URI,
             'username': username or '',
             'password': password or '',
+            'ca_file': ca_file or '',
         }
         return True, ''
 
-    def _test_mqtt(self, uri, username, password):
+    def _test_mqtt(self, uri, username, password, ca_file=''):
         """Run the injected broker test; return a redacted ``(ok, reason)``.
 
         Never raises and never echoes a credential: the reason is scrubbed
@@ -525,6 +538,7 @@ class WizardSession:
         try:
             config = mqtt_service.MqttConfig(
                 enabled=True, uri=uri, username=username, password=password,
+                ca_file=ca_file or '',
             )
             result = self.mqtt_tester(config)
         except Exception as e:  # noqa: BLE001 - a tester must never raise
@@ -589,6 +603,7 @@ class WizardSession:
         mqtt['enabled'] = bool(self.mqtt.get('enabled'))
         if self.mqtt.get('enabled') and self.mqtt.get('uri'):
             mqtt['uri'] = self.mqtt['uri']
+            mqtt['ca_file'] = self.mqtt.get('ca_file', '')
 
         secrets = {}
         if self.token:

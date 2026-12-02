@@ -62,7 +62,8 @@ The wizard walks through:
    [adding the token later](#adding-the-prusa-token-later).
 4. **Password**: the administrator password for the web console. Required.
 5. **Options** (all optional, or choose **Later** to skip the page):
-   - **MQTT**: broker URI and credentials, with *Test connection* before saving.
+   - **MQTT**: broker URI, credentials and an optional TLS CA file, with *Test connection* before
+     saving.
    - **Fingerprint** (under *Advanced*): only needed to take over an existing registration.
      Leave it empty and the MAC-derived fingerprint is used, the same way the genuine camera does
      it.
