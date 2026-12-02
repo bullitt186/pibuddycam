@@ -56,7 +56,8 @@ NODE_PATH="$(npm root -g)" tests/e2e/run.sh
 ```
 
 CI runs it in the `console-e2e` job (with `E2E_REQUIRED=1`, so a missing browser fails instead of
-skipping). Run it locally when you change `app/web/` or the admin HTTP API.
+skipping) on release pull requests (head branch `release/…`) and nightly, not on every pull request
+(repo-kit ADR-0012). Run it locally when you change `app/web/` or the admin HTTP API.
 
 The console script is split into ES modules under `app/web/` (`app.js` is the entry point). They
 import each other with `?v=__ASSET_VERSION__`, which the server replaces with the content hash, so
@@ -104,7 +105,8 @@ never blocks a pull request.
 `.github/workflows/ci.yml` runs on every push and pull request, on Python 3.12 and 3.13:
 - the unit tests, with PyYAML, minisign, mtools and dosfstools installed, plus the hash-locked
   runtime dependencies so the aiohttp-based tests run (they skip without it);
-- the console end-to-end suite (a separate `console-e2e` job);
+- the console end-to-end suite (a separate `console-e2e` job, only on release pull requests and
+  nightly);
 - lint and format: `scripts/check_lint.py` and ESLint (a separate `lint` job);
 - the type check: mypy over `app/` (a separate `typecheck` job);
 
