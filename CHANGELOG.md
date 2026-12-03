@@ -6,6 +6,11 @@ only reaches a device by reflashing; everything else arrives as an OTA update.
 
 ## [Unreleased]
 
+### Fixed
+- The setup wizard now asks for an optional TLS CA file for MQTT, as the web console already does.
+  Before, a broker with a private CA could only be set up in the console after the wizard, and the
+  wizard's *Test connection* always checked against the system trust store.
+
 ## [1.5.1]: 2026-11-25 (needs a new image)
 
 ### Removed

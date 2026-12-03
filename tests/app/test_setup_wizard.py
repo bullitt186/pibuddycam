@@ -355,6 +355,51 @@ class MqttTests(WizardTestBase):
         self.assertTrue(session.mqtt['enabled'])
         self.assertEqual(session.mqtt['username'], 'mqttuser')
 
+    def test_ca_file_is_persisted_to_device_config(self):
+        # docs/integrations.md: MQTT uses "the system CA or your own CA file",
+        # configurable "in the setup wizard or in the web console".
+        session = self.make_session()
+        for result in self.walk(
+            session,
+            mqtt={
+                'enabled': True,
+                'uri': 'mqtts://broker.example:8883',
+                'ca_file': '/data/pibuddycam/config/ca.pem',
+            },
+        ):
+            self.assertTrue(result.ok, result.reason)
+        self.assertTrue(self.persist(session).ok)
+        device = config_schema.load_device(self.device_path)
+        self.assertEqual(device['mqtt']['ca_file'], '/data/pibuddycam/config/ca.pem')
+
+    def test_ca_file_is_not_persisted_when_mqtt_is_disabled(self):
+        session = self.make_session()
+        for result in self.walk(
+            session,
+            mqtt={
+                'enabled': False,
+                'ca_file': '/data/pibuddycam/config/ca.pem',
+            },
+        ):
+            self.assertTrue(result.ok, result.reason)
+        self.assertTrue(self.persist(session).ok)
+        device = config_schema.load_device(self.device_path)
+        self.assertEqual(device['mqtt']['ca_file'], '')
+
+    def test_ca_file_must_be_a_string(self):
+        session = self.make_session()
+        result = session.submit(
+            'mqtt',
+            {
+                'enabled': True,
+                'uri': 'mqtts://broker.example:8883',
+                'ca_file': 42,
+            },
+        )
+        self.assertFalse(result.ok)
+        self.assertIn('ca_file', result.reason)
+        self.assertNotIn('mqtt', session.completed)
+
 
 class MqttTesterTests(WizardTestBase):
     """WP-R2 (AC-23 tail): optional live broker test in step 7."""
@@ -382,7 +427,22 @@ class MqttTesterTests(WizardTestBase):
         self.assertEqual(len(seen), 1)
         self.assertEqual(seen[0].uri, self.MQTT['uri'])
         self.assertEqual(seen[0].username, self.MQTT['username'])
+        self.assertEqual(seen[0].ca_file, '')
         self.assertEqual(session.mqtt['password'], 'mqtt-secret')
+
+    def test_tester_uses_the_ca_file(self):
+        seen = []
+
+        def tester(config):
+            seen.append(config)
+            return True, 'connected'
+
+        session = self.make_session(mqtt_tester=tester)
+        result = session.submit(
+            'mqtt', dict(self.MQTT, test=True, ca_file='/data/pibuddycam/config/ca.pem')
+        )
+        self.assertTrue(result.ok, result.reason)
+        self.assertEqual(seen[0].ca_file, '/data/pibuddycam/config/ca.pem')
 
     def test_failed_test_is_redacted_and_not_staged(self):
         def tester(config):

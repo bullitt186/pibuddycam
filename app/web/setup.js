@@ -489,6 +489,7 @@ function mqttBody() {
     uri: $('mqtt-uri').value.trim(),
     username: $('mqtt-username').value.trim(),
     password: $('mqtt-password').value,
+    ca_file: $('mqtt-ca-file').value.trim(),
   };
 }
 
