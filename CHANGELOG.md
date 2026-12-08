@@ -6,6 +6,11 @@ only reaches a device by reflashing; everything else arrives as an OTA update.
 
 ## [Unreleased]
 
+### Changed
+- The image build check now also fails when the console's session module (`admin_auth.py`) or the
+  local WebRTC modules are missing from the image, so a packaging mistake is caught at build time
+  and not on a camera (#3).
+
 ### Fixed
 - The web console now stops its 1 fps snapshot refresh while the live video (WebRTC) is connected and
   starts it again when the video ends. Before, both ran at once and cost the camera CPU and Wi-Fi
