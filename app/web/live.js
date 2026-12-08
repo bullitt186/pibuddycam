@@ -28,6 +28,7 @@ const liveMonitor = {
   controller: null,
   inflight: false,
   paused: false,
+  suspended: false, // WebRTC is live: the 1 fps snapshots would only duplicate it
   active: false,
   failures: 0,
   objectUrl: null,
@@ -129,16 +130,31 @@ export function stopLiveMonitor() {
 
 function scheduleLive() {
   if (liveMonitor.timer !== null) clearTimeout(liveMonitor.timer);
-  if (!liveMonitor.active || liveMonitor.paused) return;
+  if (!liveMonitor.active || liveMonitor.paused || liveMonitor.suspended) return;
   liveMonitor.timer = setTimeout(pollLive, liveDelay());
 }
 
 export function startLiveMonitor() {
   liveMonitor.active = true;
   liveMonitor.failures = 0;
-  if (liveMonitor.paused) return;
+  if (liveMonitor.paused || liveMonitor.suspended) return;
   if (liveMonitor.timer !== null) clearTimeout(liveMonitor.timer);
   pollLive();
+}
+
+function setLiveSuspended(suspended) {
+  if (liveMonitor.suspended === suspended) return;
+  liveMonitor.suspended = suspended;
+  if (suspended) {
+    if (liveMonitor.timer !== null) {
+      clearTimeout(liveMonitor.timer);
+      liveMonitor.timer = null;
+    }
+    if (liveMonitor.controller) liveMonitor.controller.abort();
+  } else if (liveMonitor.active && !liveMonitor.paused) {
+    liveMonitor.failures = 0;
+    pollLive();
+  }
 }
 
 export function syncLiveMonitor() {
@@ -155,7 +171,7 @@ export function syncLiveMonitor() {
 }
 
 async function pollLive() {
-  if (!SESSION_STATE.csrf || !liveMonitor.active || liveMonitor.paused) return;
+  if (!SESSION_STATE.csrf || !liveMonitor.active || liveMonitor.paused || liveMonitor.suspended) return;
   if (liveMonitor.inflight) {
     scheduleLive();
     return;
@@ -337,6 +353,7 @@ function teardownLocalWebrtc() {
   }
   if (els.webrtcVideo) els.webrtcVideo.srcObject = null;
   localWebrtc.connecting = false;
+  setLiveSuspended(false);
 }
 
 export function disconnectLocalWebrtc() {
@@ -407,6 +424,7 @@ function connectLocalWebrtc() {
     const state = pc.iceConnectionState;
     if (state === 'connected' || state === 'completed') {
       localWebrtc.connecting = false;
+      setLiveSuspended(true);
       setWebrtcState('live', 'Live');
       setWebrtcConnectLabel();
     } else if (state === 'failed' || state === 'closed') {
