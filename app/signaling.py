@@ -422,6 +422,30 @@ class PrusaSignaling:
             and self._authenticated
         )
 
+    async def _release_client(self, sio):
+        """Disconnect a dead client and end its engineio loops before it is dropped.
+
+        ``disconnect()`` can raise, or return while the read/write loop tasks are
+        still running; once the reference is gone nothing could cancel them.
+        """
+        try:
+            await sio.disconnect()
+        except Exception as e:
+            log.warning(f'signaling: disconnecting the old client failed: {e}')
+        eio = getattr(sio, 'eio', None)
+        loops = [
+            task
+            for task in (
+                getattr(eio, 'read_loop_task', None),
+                getattr(eio, 'write_loop_task', None),
+            )
+            if task is not None and not task.done()
+        ]
+        for task in loops:
+            task.cancel()
+        if loops:
+            await asyncio.gather(*loops, return_exceptions=True)
+
     async def supervise(self):
         """Own the reconnect loop (firmware ``CheckSocketServerConnection``).
 
@@ -459,10 +483,7 @@ class PrusaSignaling:
                     f'eio={eio_state}, attempt {failures}); reconnecting with a fresh '
                     f'session (next retry in {delay}s)'
                 )
-                try:
-                    await self.sio.disconnect()
-                except Exception:
-                    pass
+                await self._release_client(self.sio)
                 self._authenticated = False
                 self.sio = self._new_client()
                 self._setup_handlers()

@@ -12,6 +12,9 @@ only reaches a device by reflashing; everything else arrives as an OTA update.
   and not on a camera (#3).
 
 ### Fixed
+- When the signaling link to Prusa Connect drops, the camera now stops the old connection's
+  background tasks before it opens a new one. Before, a failing disconnect could leave them running,
+  one set per reconnect. Whether this also explains the repeated drops is not confirmed (#4).
 - The web console now stops its 1 fps snapshot refresh while the live video (WebRTC) is connected and
   starts it again when the video ends. Before, both ran at once and cost the camera CPU and Wi-Fi
   bandwidth for a lower-quality duplicate (#5).
