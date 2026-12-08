@@ -7,6 +7,10 @@ only reaches a device by reflashing; everything else arrives as an OTA update.
 ## [Unreleased]
 
 ### Changed
+- Log lines and update messages now hide secrets in one shared way. Before, the Connect log, the
+  signaling log and the updater each had their own redaction, so a secret held under a key such as
+  `password` could slip through in one of them. A hidden value now reads `<redacted>` everywhere,
+  without the former length hint (#2).
 - The image build check now also fails when the console's session module (`admin_auth.py`) or the
   local WebRTC modules are missing from the image, so a packaging mistake is caught at build time
   and not on a camera (#3).
