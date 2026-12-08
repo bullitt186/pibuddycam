@@ -6,6 +6,12 @@ only reaches a device by reflashing; everything else arrives as an OTA update.
 
 ## [Unreleased]
 
+### Changed
+- Log lines and update messages now hide secrets in one shared way. Before, the Connect log, the
+  signaling log and the updater each had their own redaction, so a secret held under a key such as
+  `password` could slip through in one of them. A hidden value now reads `<redacted>` everywhere,
+  without the former length hint (#2).
+
 ### Fixed
 - The setup wizard now asks for an optional TLS CA file for MQTT, as the web console already does.
   Before, a broker with a private CA could only be set up in the console after the wizard, and the

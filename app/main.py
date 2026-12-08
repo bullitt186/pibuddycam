@@ -61,6 +61,7 @@ import media_build
 import settings_store
 import app_metrics
 import app_version
+import admin_auth
 import config_schema
 import dashboard
 import mqtt_service
@@ -143,16 +144,7 @@ def _save_persisted_state(state):
 
 
 def redact_secrets(value, token, fingerprint):
-    if isinstance(value, str):
-        for secret in (token, fingerprint):
-            if secret:
-                value = value.replace(secret, f'<redacted:{len(secret)}>')
-        return value
-    if isinstance(value, dict):
-        return {key: redact_secrets(item, token, fingerprint) for key, item in value.items()}
-    if isinstance(value, list):
-        return [redact_secrets(item, token, fingerprint) for item in value]
-    return value
+    return admin_auth.redact(value, (token, fingerprint))
 
 def summarize_info_response(body, token, fingerprint):
     try:
