@@ -2,5 +2,5 @@
 # Exact versions; Dependabot (pip) proposes updates weekly.
 ruff==0.17.6
 mypy==2.4.1
-mutmut==3.8.1
+mutmut==3.9.0
 pytest==9.2.0
