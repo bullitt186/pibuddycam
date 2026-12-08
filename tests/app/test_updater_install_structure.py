@@ -104,7 +104,7 @@ class ImportSafetyTests(unittest.TestCase):
             'urllib',
         }
         self.assertTrue(
-            imported <= allowed_stdlib | {'app_version', 'updater'},
+            imported <= allowed_stdlib | {'admin_auth', 'app_version', 'updater'},
             f'unexpected imports: {imported}',
         )
 

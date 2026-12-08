@@ -88,6 +88,7 @@ import tempfile
 import time
 import urllib.request
 
+import admin_auth
 import app_version
 import updater
 
@@ -232,7 +233,6 @@ _SHA256_RE = re.compile(r'^[0-9a-fA-F]{64}$')
 _CONTROL_RE = re.compile(r'[\x00-\x1f\x7f]+')
 #: A bare Python exception class name (the only dry-run stderr we echo back).
 _IDENTIFIER_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
-_REDACTED = '<redacted>'
 
 
 # --------------------------------------------------------------------------- #
@@ -319,11 +319,7 @@ def _sanitize(reason):
 
 def _redact(reason, secrets):
     """Replace every secret substring, then bound the result."""
-    text = _sanitize(reason)
-    for secret in secrets or ():
-        if isinstance(secret, str) and secret:
-            text = text.replace(secret, _REDACTED)
-    return text[:MAX_REASON_LENGTH]
+    return _sanitize(admin_auth.redact(reason, secrets))
 
 
 def _bounded_text(value, limit):
