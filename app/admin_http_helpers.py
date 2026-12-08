@@ -6,6 +6,7 @@ re-imports every name below, so ``admin_http._name`` keeps working. The module i
 imported by ``admin_http`` after the constants it needs exist, so it must not be
 imported on its own.
 """
+
 import hashlib
 import http.cookies
 import json
@@ -29,12 +30,13 @@ from admin_http import (  # noqa: E402 - partially initialised, see above
 # Request parsing helpers
 # --------------------------------------------------------------------------- #
 
+
 def _host_name(host):
     """Return the lowercase host of a ``Host`` header value, port stripped."""
     value = host.strip().lower()
     if value.startswith('['):
         end = value.find(']')
-        return value[:end + 1] if end >= 0 else value
+        return value[: end + 1] if end >= 0 else value
     return value.rsplit(':', 1)[0] if value.count(':') == 1 else value
 
 
@@ -48,11 +50,13 @@ def _scan_entries(results):
         if not isinstance(ssid, str) or not ssid:
             continue
         signal = item.get('signal')
-        entries.append({
-            'ssid': ssid,
-            'signal': signal if isinstance(signal, int) else 0,
-            'secured': bool(item.get('secured', True)),
-        })
+        entries.append(
+            {
+                'ssid': ssid,
+                'signal': signal if isinstance(signal, int) else 0,
+                'secured': bool(item.get('secured', True)),
+            }
+        )
     return entries
 
 
@@ -108,15 +112,19 @@ def _without_csrf_header(headers):
     """
     if isinstance(headers, dict):
         return {
-            name: value for name, value in headers.items()
+            name: value
+            for name, value in headers.items()
             if not (isinstance(name, str) and name.lower() == 'x-csrf-token')
         }
     if isinstance(headers, (list, tuple)):
         return type(headers)(
-            item for item in headers
+            item
+            for item in headers
             if not (
-                isinstance(item, (list, tuple)) and len(item) == 2
-                and isinstance(item[0], str) and item[0].lower() == 'x-csrf-token'
+                isinstance(item, (list, tuple))
+                and len(item) == 2
+                and isinstance(item[0], str)
+                and item[0].lower() == 'x-csrf-token'
             )
         )
     return headers
@@ -190,6 +198,7 @@ def _parse_body(request):
 # --------------------------------------------------------------------------- #
 # Integration request helpers (WP-UI3/WP-UI4; AC-5..AC-9/AC-17)
 # --------------------------------------------------------------------------- #
+
 
 def _body_size(request):
     """Return the byte length of ``request.body`` (0 for an unsupported type)."""
@@ -303,16 +312,16 @@ def _integration_strings(body_data, names):
                 400,
                 {'Content-Type': 'application/json; charset=utf-8'},
                 json.dumps(
-                    {'ok': False, 'error': f'{name} must be a string'},
-                    sort_keys=True).encode('utf-8'),
+                    {'ok': False, 'error': f'{name} must be a string'}, sort_keys=True
+                ).encode('utf-8'),
             )
         if len(value) > MAX_INTEGRATION_FIELD_CHARS:
             return None, Response(
                 400,
                 {'Content-Type': 'application/json; charset=utf-8'},
-                json.dumps(
-                    {'ok': False, 'error': f'{name} is too long'},
-                    sort_keys=True).encode('utf-8'),
+                json.dumps({'ok': False, 'error': f'{name} is too long'}, sort_keys=True).encode(
+                    'utf-8'
+                ),
             )
         result[name] = value
     return result, None
@@ -341,8 +350,7 @@ def _redacted_uri(value):
         port = None
     if port is not None:
         netloc = f'{host}:{port}'
-    return urllib.parse.urlunsplit(
-        (parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+    return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
 
 
 def _prusa_integration_view(device, secrets):
@@ -375,11 +383,15 @@ def _mqtt_integration_view(device, secrets):
     client_id = mqtt.get('client_id') if isinstance(mqtt.get('client_id'), str) else ''
     ca_file = mqtt.get('ca_file') if isinstance(mqtt.get('ca_file'), str) else ''
     discovery_prefix = (
-        mqtt.get('discovery_prefix') if isinstance(mqtt.get('discovery_prefix'), str)
-        and mqtt.get('discovery_prefix') else mqtt_topics.DEFAULT_DISCOVERY_PREFIX)
+        mqtt.get('discovery_prefix')
+        if isinstance(mqtt.get('discovery_prefix'), str) and mqtt.get('discovery_prefix')
+        else mqtt_topics.DEFAULT_DISCOVERY_PREFIX
+    )
     topic_prefix = (
-        mqtt.get('topic_prefix') if isinstance(mqtt.get('topic_prefix'), str)
-        and mqtt.get('topic_prefix') else mqtt_topics.DEFAULT_BASE_PREFIX)
+        mqtt.get('topic_prefix')
+        if isinstance(mqtt.get('topic_prefix'), str) and mqtt.get('topic_prefix')
+        else mqtt_topics.DEFAULT_BASE_PREFIX
+    )
     username = secret_mqtt.get('username') if isinstance(secret_mqtt.get('username'), str) else ''
     password = secret_mqtt.get('password') if isinstance(secret_mqtt.get('password'), str) else ''
     return {
@@ -405,13 +417,13 @@ def _effective_mqtt_topics(device, secrets):
     """
     try:
         config = mqtt_service.MqttConfig.from_documents(
-            device, secrets, device_seed=(device or {}).get('fingerprint'))
+            device, secrets, device_seed=(device or {}).get('fingerprint')
+        )
     except Exception:  # noqa: BLE001 - a preview must never crash a request
         return None
     device_id = getattr(config, 'device_id', '')
     base = getattr(config, 'topic_prefix', '') or mqtt_topics.DEFAULT_BASE_PREFIX
-    discovery = (
-        getattr(config, 'discovery_prefix', '') or mqtt_topics.DEFAULT_DISCOVERY_PREFIX)
+    discovery = getattr(config, 'discovery_prefix', '') or mqtt_topics.DEFAULT_DISCOVERY_PREFIX
     try:
         return {
             'availability': mqtt_topics.availability(device_id, base),
@@ -427,6 +439,7 @@ def _effective_mqtt_topics(device, secrets):
 # --------------------------------------------------------------------------- #
 # Status sub-views (defensive; injected callables must never crash a request)
 # --------------------------------------------------------------------------- #
+
 
 def _hotspot_view(controller):
     """Best-effort hotspot status view (never raises, never carries a secret)."""
@@ -462,4 +475,7 @@ def _ssh_view(runner):
         result = ssh_control.ssh_enabled(runner)
     except Exception:  # noqa: BLE001
         return {'ok': False, 'enabled': None}
-    return {'ok': bool(getattr(result, 'ok', False)), 'enabled': bool(getattr(result, 'enabled', False))}
+    return {
+        'ok': bool(getattr(result, 'ok', False)),
+        'enabled': bool(getattr(result, 'enabled', False)),
+    }
