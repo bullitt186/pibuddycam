@@ -17,13 +17,15 @@ from admin_http import (  # noqa: E402 - partially initialised, see above
     MAX_SETTINGS_BODY_BYTES,
     TRUSTED_LAN_INTERFACES,
     _NULLABLE_SETTINGS,
+    lan_warning,
+)
+from admin_http_helpers import (  # noqa: E402
     _body_size,
     _bounded_reason,
     _integration_size_error,
     _integration_strings,
     _mqtt_integration_view,
     _prusa_integration_view,
-    lan_warning,
 )
 
 log = logging.getLogger('pibuddycam.admin_http')
