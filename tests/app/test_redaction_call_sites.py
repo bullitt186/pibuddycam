@@ -1,4 +1,5 @@
 """#2: every call site redacts through ``admin_auth.redact``, the one place that knows the secret shapes."""
+
 import sys
 import types
 import unittest
@@ -56,7 +57,9 @@ class UpdaterInstallTests(unittest.TestCase):
 
     def test_secret_longer_than_the_reason_limit_is_never_cut_in_half(self):
         secret = 'S3CRET' * 100
-        shown = updater_install._redact('x' * (updater_install.MAX_REASON_LENGTH - 5) + secret, (secret,))
+        shown = updater_install._redact(
+            'x' * (updater_install.MAX_REASON_LENGTH - 5) + secret, (secret,)
+        )
         self.assertNotIn('S3CR', shown)
 
     def test_non_text_reason_is_empty(self):
