@@ -391,6 +391,60 @@ const TESTS = [
     },
   },
   {
+    // #5: the 1 fps snapshot poll only duplicates the video while WebRTC is live.
+    // RTCPeerConnection and WebSocket are replaced, as in the scenario above.
+    name: 'snapshot poller pauses while local WebRTC is live and resumes after',
+    async run({ page, base }) {
+      await page.addInitScript(() => {
+        class FakeWebSocket extends EventTarget {
+          constructor() {
+            super();
+            this.readyState = 1;
+          }
+
+          send() {}
+
+          close() {
+            this.readyState = 3;
+          }
+        }
+        FakeWebSocket.OPEN = 1;
+        window.WebSocket = FakeWebSocket;
+        window.RTCPeerConnection = class {
+          constructor() {
+            this.iceConnectionState = 'new';
+            window.__pc = this;
+          }
+
+          close() {}
+        };
+      });
+      let frameRequests = 0;
+      page.on('request', (request) => {
+        if (request.url().includes('/api/live/frame')) frameRequests += 1;
+      });
+
+      await login(page, base);
+      await waitForVisible(page.locator('#overview-content'));
+      await waitForCount({ count: async () => frameRequests }, (n) => n >= 2);
+
+      await page.locator('#live-webrtc-connect').click();
+      await page.evaluate(() => {
+        window.__pc.iceConnectionState = 'connected';
+        window.__pc.oniceconnectionstatechange();
+      });
+      await waitForText(page.locator('#live-webrtc-state'), 'Live');
+      await page.waitForTimeout(300);
+      const whileLive = frameRequests;
+      await page.waitForTimeout(2500);
+      assertEqual(frameRequests, whileLive, 'no snapshot requests while WebRTC is live');
+
+      await page.locator('#live-webrtc-connect').click();
+      await waitForText(page.locator('#live-webrtc-state'), 'Idle');
+      await waitForCount({ count: async () => frameRequests }, (n) => n > whileLive);
+    },
+  },
+  {
     name: 'camera settings converge authoritatively and TURN lock is honest',
     async run({ page, base }) {
       await login(page, base);

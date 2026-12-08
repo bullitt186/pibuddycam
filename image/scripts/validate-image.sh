@@ -1369,6 +1369,15 @@ PY
     else
        report fail "openssl missing (admin TLS provisioning cannot generate a keypair)"
     fi
+    # The console's session/auth core and the local WebRTC path (media pipeline
+    # plus signaling) are imported at runtime; a dropped module only fails live.
+    for module in admin_auth.py local_webrtc.py local_webrtc_signaling.py; do
+       if [ -f "$MOUNT_ROOT/opt/pibuddycam/$module" ]; then
+          report ok "admin console module present (/opt/pibuddycam/$module)"
+       else
+          report fail "admin console module missing (/opt/pibuddycam/$module)"
+       fi
+    done
     admin_transport="$MOUNT_ROOT/opt/pibuddycam/admin_app.py"
     if [ -f "$admin_transport" ] \
        && grep -q 'resolve_server_tls' "$admin_transport" \
