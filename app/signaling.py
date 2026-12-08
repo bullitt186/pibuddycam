@@ -6,6 +6,7 @@ import logging
 import hashlib
 import time
 from auth import auth_ack_is_success
+import admin_auth
 import network
 from proto import encode_message, decode_message
 from status import build_status_message
@@ -174,19 +175,7 @@ class PrusaSignaling:
         return cb
 
     def _redact(self, value):
-        if isinstance(value, bytes):
-            return value
-        if isinstance(value, str):
-            redacted = value
-            for secret in (self.token, self.fingerprint):
-                if secret:
-                    redacted = redacted.replace(secret, f'<redacted:{len(secret)}>')
-            return redacted
-        if isinstance(value, dict):
-            return {key: self._redact(item) for key, item in value.items()}
-        if isinstance(value, (list, tuple)):
-            return type(value)(self._redact(item) for item in value)
-        return value
+        return admin_auth.redact(value, (self.token, self.fingerprint))
 
     def pb_summary(self, data: bytes) -> str:
         try:

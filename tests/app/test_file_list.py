@@ -70,7 +70,7 @@ class SendFileListTests(unittest.TestCase):
             encode_message({1: '1;1\na.avi', 2: 'super-secret-token'}),
         )
         self.assertNotIn('super-secret-token', summary)
-        self.assertIn('<redacted:', summary)
+        self.assertIn('<redacted>', summary)
 
 
 if __name__ == '__main__':
