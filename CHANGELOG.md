@@ -7,6 +7,9 @@ only reaches a device by reflashing; everything else arrives as an OTA update.
 ## [Unreleased]
 
 ### Fixed
+- When the signaling link to Prusa Connect drops, the camera now stops the old connection's
+  background tasks before it opens a new one. Before, a failing disconnect could leave them running,
+  one set per reconnect. Whether this also explains the repeated drops is not confirmed (#4).
 - The setup wizard now asks for an optional TLS CA file for MQTT, as the web console already does.
   Before, a broker with a private CA could only be set up in the console after the wizard, and the
   wizard's *Test connection* always checked against the system trust store.
