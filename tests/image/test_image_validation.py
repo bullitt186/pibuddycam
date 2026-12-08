@@ -320,6 +320,8 @@ def make_rootfs(base):
         "def ensure():\n    return True\n",
         encoding="utf-8",
     )
+    for module in ("admin_auth.py", "local_webrtc.py", "local_webrtc_signaling.py"):
+        (app / module).write_text("# synthetic module\n", encoding="utf-8")
     (app / "admin_app.py").write_text(
         "def resolve_server_tls(mode):\n    raise TlsConfigurationError(mode)\n"
         "class TlsConfigurationError(RuntimeError):\n    pass\n",
@@ -1815,6 +1817,17 @@ class AdminTlsValidationTests(unittest.TestCase):
             "pibuddycam-provisioning.service keeps the setup portal plain HTTP",
             result.stdout,
         )
+
+    def test_missing_admin_console_module_fails(self):
+        for module in ("admin_auth.py", "local_webrtc.py", "local_webrtc_signaling.py"):
+            with self.subTest(module=module):
+                root = self._root()
+                (self._app(root) / module).unlink()
+                result = run_validator("--image", self.image, "--mount-root", root)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(
+                    f"admin console module missing (/opt/pibuddycam/{module})", result.stdout
+                )
 
     def test_missing_admin_tls_module_fails(self):
         root = self._root()
