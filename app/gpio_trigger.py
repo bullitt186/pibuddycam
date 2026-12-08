@@ -308,7 +308,7 @@ class GpioTrigger:
             return
         except Exception as e:  # noqa: BLE001 - never crash the runtime
             self._error = 'GPIO unavailable'
-            log.warning(f'GPIO trigger not armed: {type(e).__name__}')
+            log.warning(f'GPIO trigger not armed: {e}')
             return
         self._fd = fd
         self._config = wanted
@@ -321,7 +321,7 @@ class GpioTrigger:
             self._fd = None
             self._config = None
             self._error = 'GPIO unavailable'
-            log.warning(f'GPIO trigger not armed: {type(e).__name__}')
+            log.warning(f'GPIO trigger not armed: {e}')
             return
         log.info(f'GPIO trigger armed: layer pin {shot_pin}, record pin {record_pin}')
         if record_pin is not None:
@@ -333,7 +333,7 @@ class GpioTrigger:
         try:
             self._on_change()
         except Exception as e:  # noqa: BLE001 - a mirror must never break the trigger
-            log.warning(f'GPIO status mirror failed: {type(e).__name__}')
+            log.warning(f'GPIO status mirror failed: {e}')
 
     def release(self):
         """Stop watching and hand the lines back."""
@@ -398,7 +398,7 @@ class GpioTrigger:
         try:
             bits = self._backend.get_values(self._fd, 2)
         except Exception as e:  # noqa: BLE001
-            log.warning(f'GPIO record level unreadable: {type(e).__name__}')
+            log.warning(f'GPIO record level unreadable: {e}')
             return
         if not bits & 0b10:        # low = active (open-drain output pulling down)
             self._record_active()

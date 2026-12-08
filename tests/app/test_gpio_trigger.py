@@ -388,6 +388,17 @@ class StatusMirrorTests(Harness):
         trigger.note_latency(1.0)
         self.assertTrue(trigger.status()['recording'])
 
+    def test_a_failing_mirror_logs_the_reason(self):
+        def boom():
+            raise RuntimeError('mirror gone')
+
+        trigger = self.make(on_change=boom)
+        trigger.configure('gpio', 17, 27)
+        with self.assertLogs('pibuddycam.gpio_trigger', level='WARNING') as captured:
+            trigger.handle_edge(27, gt.EDGE_FALLING)
+            trigger.note_latency(1.0)
+        self.assertIn('mirror gone', '\n'.join(captured.output))
+
 
 class RecordingTests(Harness):
     def setUp(self):

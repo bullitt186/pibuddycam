@@ -16,6 +16,9 @@ only reaches a device by reflashing; everything else arrives as an OTA update.
   and not on a camera (#3).
 
 ### Fixed
+- The log now says why a GPIO trigger, a time zone change or the MQTT shutdown failed, not only the
+  error type. These messages cannot carry secrets; the other handlers keep logging the type only
+  (#6).
 - When the signaling link to Prusa Connect drops, the camera now stops the old connection's
   background tasks before it opens a new one. Before, a failing disconnect could leave them running,
   one set per reconnect. Whether this also explains the repeated drops is not confirmed (#4).
