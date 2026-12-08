@@ -1352,7 +1352,7 @@ async def main():
             try:
                 await asyncio.to_thread(mqtt_service_instance.stop)
             except Exception as e:  # noqa: BLE001 - shutdown must stay clean
-                log.warning(f'MQTT stop failed: {type(e).__name__}')
+                log.warning(f'MQTT stop failed: {e}')
         if discovery_transport is not None:
             discovery_transport.close()
         if runtime_server is not None:

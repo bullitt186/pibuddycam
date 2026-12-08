@@ -171,7 +171,7 @@ class SettingsCoordinator:
         try:
             self._gpio_apply(self.state)
         except Exception as e:  # never let a GPIO fault mask the mutation
-            log.warning(f'settings: gpio apply failed: {type(e).__name__}')
+            log.warning(f'settings: gpio apply failed: {e}')
 
     def _commit(self, changed):
         """Persist + publish after a successful transition, then report it."""
@@ -344,7 +344,7 @@ class SettingsCoordinator:
         try:
             ok = self._timezone_apply(name)
         except Exception as e:
-            log.warning(f'settings: timezone apply raised: {type(e).__name__}')
+            log.warning(f'settings: timezone apply raised: {e}')
             ok = False
         if not ok:
             return self._result(False, 'time zone could not be applied (needs a newer image)')

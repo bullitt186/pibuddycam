@@ -406,6 +406,15 @@ class TimezoneSettingTests(CoordinatorTestCase):
         self.assertFalse(coordinator.apply_mutation('timezone', 'UTC').ok)
         self.assertEqual(state.timezone, '')
 
+    def test_a_raising_apply_logs_the_reason(self):
+        def boom(name):
+            raise RuntimeError('helper gone')
+
+        _state, coordinator, *_ = self._make(timezone_apply=boom)
+        with self.assertLogs('pibuddycam.settings', level='WARNING') as captured:
+            coordinator.apply_mutation('timezone', 'UTC')
+        self.assertIn('helper gone', '\n'.join(captured.output))
+
     def test_bad_values_never_reach_the_helper(self):
         apply = Recorder(True)
         state, coordinator, *_ = self._make(timezone_apply=apply)

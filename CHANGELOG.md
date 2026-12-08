@@ -7,6 +7,9 @@ only reaches a device by reflashing; everything else arrives as an OTA update.
 ## [Unreleased]
 
 ### Fixed
+- The log now says why a GPIO trigger, a time zone change or the MQTT shutdown failed, not only the
+  error type. These messages cannot carry secrets; the other handlers keep logging the type only
+  (#6).
 - The setup wizard now asks for an optional TLS CA file for MQTT, as the web console already does.
   Before, a broker with a private CA could only be set up in the console after the wizard, and the
   wizard's *Test connection* always checked against the system trust store.
