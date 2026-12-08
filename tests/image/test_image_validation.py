@@ -1825,8 +1825,9 @@ class AdminTlsValidationTests(unittest.TestCase):
                 (self._app(root) / module).unlink()
                 result = run_validator("--image", self.image, "--mount-root", root)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn(f"admin console module missing (/opt/pibuddycam/{module})",
-                              result.stdout)
+                self.assertIn(
+                    f"admin console module missing (/opt/pibuddycam/{module})", result.stdout
+                )
 
     def test_missing_admin_tls_module_fails(self):
         root = self._root()
