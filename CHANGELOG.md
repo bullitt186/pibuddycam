@@ -11,8 +11,14 @@ only reaches a device by reflashing; everything else arrives as an OTA update.
   signaling log and the updater each had their own redaction, so a secret held under a key such as
   `password` could slip through in one of them. A hidden value now reads `<redacted>` everywhere,
   without the former length hint (#2).
+- The image build check now also fails when the console's session module (`admin_auth.py`) or the
+  local WebRTC modules are missing from the image, so a packaging mistake is caught at build time
+  and not on a camera (#3).
 
 ### Fixed
+- The web console now stops its 1 fps snapshot refresh while the live video (WebRTC) is connected and
+  starts it again when the video ends. Before, both ran at once and cost the camera CPU and Wi-Fi
+  bandwidth for a lower-quality duplicate (#5).
 - The setup wizard now asks for an optional TLS CA file for MQTT, as the web console already does.
   Before, a broker with a private CA could only be set up in the console after the wizard, and the
   wizard's *Test connection* always checked against the system trust store.
