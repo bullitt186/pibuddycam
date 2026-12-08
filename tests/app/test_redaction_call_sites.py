@@ -17,19 +17,19 @@ import admin_auth  # noqa: E402
 import signaling  # noqa: E402
 import updater_install  # noqa: E402
 
-TOKEN = 'tok-0123456789'
-FINGERPRINT = 'fp-abcdef'
+NEEDLE_A = 'needle-alpha-one'
+NEEDLE_B = 'needle-beta-two'
 PAYLOAD = {
-    'note': f'seen {TOKEN} and {FINGERPRINT}',
-    'items': [TOKEN, ('x', FINGERPRINT)],
-    'mqtt_password': 'hunter2-value',
+    'note': f'seen {NEEDLE_A} and {NEEDLE_B}',
+    'items': [NEEDLE_A, ('x', NEEDLE_B)],
+    'mqtt_password': 'needle-gamma-three',
     'count': 3,
 }
 
 
 class _Sender:
-    token = TOKEN
-    fingerprint = FINGERPRINT
+    token = NEEDLE_A
+    fingerprint = NEEDLE_B
 
     def _redact(self, value):
         return signaling.PrusaSignaling._redact(self, value)
@@ -38,7 +38,7 @@ class _Sender:
 class SignalingTests(unittest.TestCase):
     def test_secrets_and_sensitive_keys_are_removed_at_any_depth(self):
         shown = repr(signaling.PrusaSignaling._redact(_Sender(), PAYLOAD))
-        for secret in (TOKEN, FINGERPRINT, 'hunter2-value'):
+        for secret in (NEEDLE_A, NEEDLE_B, 'needle-gamma-three'):
             self.assertNotIn(secret, shown)
         self.assertIn(admin_auth.REDACTED, shown)
 
@@ -51,7 +51,7 @@ class SignalingTests(unittest.TestCase):
 class UpdaterInstallTests(unittest.TestCase):
     def test_literal_secret_is_replaced(self):
         self.assertEqual(
-            updater_install._redact(f'failed with {TOKEN}', (TOKEN,)),
+            updater_install._redact(f'failed with {NEEDLE_A}', (NEEDLE_A,)),
             f'failed with {admin_auth.REDACTED}',
         )
 
@@ -63,7 +63,7 @@ class UpdaterInstallTests(unittest.TestCase):
         self.assertNotIn('S3CR', shown)
 
     def test_non_text_reason_is_empty(self):
-        self.assertEqual(updater_install._redact(None, (TOKEN,)), '')
+        self.assertEqual(updater_install._redact(None, (NEEDLE_A,)), '')
 
 
 if __name__ == '__main__':
