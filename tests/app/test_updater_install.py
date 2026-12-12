@@ -1860,6 +1860,14 @@ class CliTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
+    def tearDown(self):
+        # A state file left at the default path changes the version that later tests in the
+        # same process read; mutmut runs the suite several times in one process.
+        self.assertFalse(
+            os.path.exists(ui.DEFAULT_UPDATE_STATE_PATH),
+            'the test wrote to the shared default data root',
+        )
+
     def test_check_without_manifest_url_exits_zero(self):
         with patch.dict(os.environ, {}, clear=True):
             code = ui.main(['check', '--data-root', self.tmp.name])
@@ -1919,7 +1927,7 @@ class CliTests(unittest.TestCase):
 
     def test_install_without_manifest_or_url_is_a_usage_failure(self):
         with patch.dict(os.environ, {}, clear=True):
-            code = ui.main(['install'])
+            code = ui.main(['install', '--data-root', self.tmp.name])
         self.assertEqual(code, 2)
 
     def test_recover_subcommand_is_idempotent(self):
@@ -1932,8 +1940,14 @@ class CliTests(unittest.TestCase):
         # A recognized flag reaches _cli_install (manifest missing => exit 2);
         # an unknown flag would make argparse exit 2 by raising SystemExit.
         code = ui.main(
-            ['install', '--force-reinstall',
-             os.path.join(self.tmp.name, 'missing.json')])
+            [
+                'install',
+                '--force-reinstall',
+                os.path.join(self.tmp.name, 'missing.json'),
+                '--data-root',
+                self.tmp.name,
+            ]
+        )
         self.assertEqual(code, 2)
 
     def test_cli_install_wires_the_stop_services_callable(self):
