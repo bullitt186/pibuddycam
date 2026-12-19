@@ -174,16 +174,19 @@ class ProviderTests(unittest.TestCase):
 
     def test_call_starts_a_background_refresh(self):
         started = threading.Event()
+        release = threading.Event()
 
         class BlockingRunner(FakeRunner):
             def __call__(self, args, timeout):
                 started.set()
+                release.wait(2.0)
                 return super().__call__(args, timeout)
 
         provider = diagnostics.DiagnosticsProvider(runner=BlockingRunner(stdout='x'))
         first = provider(secrets=())
         self.assertFalse(first['available'])
         self.assertTrue(started.wait(2.0))
+        release.set()
         # Wait for the refresh to land.
         deadline = time.monotonic() + 2.0
         while time.monotonic() < deadline:
