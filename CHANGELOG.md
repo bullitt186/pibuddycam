@@ -16,6 +16,8 @@ only reaches a device by reflashing; everything else arrives as an OTA update.
   and not on a camera (#3).
 
 ### Fixed
+- A timelapse that had to wait for another build is no longer sometimes built twice, which left a
+  second copy of the same video in the list and on the storage.
 - The log now says why a GPIO trigger, a time zone change or the MQTT shutdown failed, not only the
   error type. These messages cannot carry secrets; the other handlers keep logging the type only
   (#6).

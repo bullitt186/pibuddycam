@@ -120,6 +120,9 @@ class BuildManager:
         # Session builds requested while busy; each is retried until it starts.
         self._queue = []
         self._retry_timer = None
+        # Held from reading the queue head until it is removed, so two threads
+        # can never start the same entry. Taken before ``_lock``, never after.
+        self._drain_lock = threading.Lock()
 
     # ------------------------------------------------------------------ #
     # Public API
@@ -283,6 +286,10 @@ class BuildManager:
 
     def _drain_queue(self):
         """Start the next queued session build, if any (outside the job lock)."""
+        with self._drain_lock:
+            self._drain_queue_locked()
+
+    def _drain_queue_locked(self):
         with self._lock:
             if not self._queue:
                 return
@@ -296,7 +303,7 @@ class BuildManager:
                     self._queue.remove(item)
             if not result.get('ok'):
                 log.warning(f"queued session build dropped: {result.get('error')}")
-                self._drain_queue()   # do not let one bad session block the rest
+                self._drain_queue_locked()   # one bad session must not block the rest
             return
         item[4] = attempts + 1
         if item[4] >= QUEUE_MAX_RETRIES:

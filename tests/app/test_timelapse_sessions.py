@@ -300,14 +300,24 @@ class CatalogTests(Tmp):
         self.assertEqual(media_library.catalog_videos(self.dir)[0], [])
 
 
-def wait_state(manager, job_id, timeout=5.0):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        view = manager.status(job_id)
-        if view and view['state'] not in ('pending', 'running'):
-            return view
-        time.sleep(0.01)
-    raise AssertionError('job did not finish')
+#: Only stops a hung test; no outcome depends on how long anything takes.
+HANG_GUARD_SECONDS = 60.0
+
+
+def join_builds(manager):
+    """Wait until the build thread and every queued build it started have ended.
+
+    A build thread starts the next queued one before it ends, so the manager is
+    idle once the thread just joined is still the latest.
+    """
+    thread = manager._thread
+    while thread is not None:
+        thread.join(HANG_GUARD_SECONDS)
+        if thread.is_alive():
+            raise AssertionError('build thread did not finish')
+        if manager._thread is thread:
+            return
+        thread = manager._thread
 
 
 class SessionBuildTests(Tmp):
@@ -315,6 +325,20 @@ class SessionBuildTests(Tmp):
         manager = media_build.BuildManager(self.dir, **kw)
         self.addCleanup(manager.stop)
         return manager
+
+    def gated_manager(self):
+        """A manager whose builds record their name and block until ``gate``."""
+        gate = threading.Event()
+        built = []
+
+        def build_fn(**kwargs):
+            built.append(kwargs.get('name'))
+            gate.wait(HANG_GUARD_SECONDS)
+            return os.path.join(self.dir, kwargs.get('name') or 'x.avi')
+
+        manager = self.manager(build_fn=build_fn)
+        self.addCleanup(gate.set)  # runs before stop: never leave a build blocked
+        return manager, gate, built
 
     def test_session_build_uses_session_frames_and_root_output(self):
         session = 'session_20260101-000000'
@@ -324,7 +348,8 @@ class SessionBuildTests(Tmp):
         result = manager.start(session=session)
         self.assertTrue(result['ok'], result)
         self.assertEqual(result['job']['frames_total'], 2)
-        self.assertEqual(wait_state(manager, result['job']['id'])['state'], 'done')
+        join_builds(manager)
+        self.assertEqual(manager.status(result['job']['id'])['state'], 'done')
         self.assertTrue(os.path.exists(os.path.join(self.dir, session + '.avi')))
         self.assertEqual(timelapse.read_video_index(self.dir)[session + '.avi'], 'D')
 
@@ -339,45 +364,59 @@ class SessionBuildTests(Tmp):
         self.put_frames(None, 2)
         manager = self.manager()
         result = manager.start()
-        self.assertEqual(wait_state(manager, result['job']['id'])['state'], 'done')
+        join_builds(manager)
+        self.assertEqual(manager.status(result['job']['id'])['state'], 'done')
 
     def test_busy_session_build_is_queued_and_started_when_the_first_finishes(self):
         first, second = 'session_20260101-000000', 'session_20260102-000000'
         self.put_frames(first, 1)
         self.put_frames(second, 1)
-        gate = threading.Event()
-        built = []
-
-        def build_fn(**kwargs):
-            built.append(kwargs.get('name'))
-            gate.wait(5)
-            return os.path.join(self.dir, kwargs.get('name') or 'x.avi')
-
-        manager = self.manager(build_fn=build_fn)
+        manager, gate, built = self.gated_manager()
         self.assertTrue(manager.enqueue_session(first))
         self.assertFalse(manager.enqueue_session(second))       # busy: queued, not dropped
         self.assertEqual(len(manager._queue), 1)
         gate.set()
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline and len(built) < 2:
-            time.sleep(0.01)
+        join_builds(manager)
         self.assertEqual(built, [first + '.avi', second + '.avi'])
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline and manager._queue:
-            time.sleep(0.01)
+        self.assertEqual(manager._queue, [])
+
+    def test_queued_session_is_built_once_when_its_build_ends_before_it_is_dequeued(self):
+        first, second = 'session_20260101-000000', 'session_20260102-000000'
+        self.put_frames(first, 1)
+        self.put_frames(second, 1)
+        manager, gate, built = self.gated_manager()
+        manager.enqueue_session(first)
+        manager.enqueue_session(second)
+        start = manager.start
+
+        def slow_start(*args, **kwargs):
+            # Hold back the thread that dequeues: the build it has just started
+            # gets to finish (and to look at the queue) before ``start`` returns.
+            manager.start = start
+            result = start(*args, **kwargs)
+            # Ends early if that build thread can finish on its own; it cannot
+            # while it waits for this thread to remove the queue entry.
+            manager._thread.join(2.0)
+            return result
+
+        manager.start = slow_start
+        gate.set()
+        join_builds(manager)
+        self.assertEqual(built, [first + '.avi', second + '.avi'])
         self.assertEqual(manager._queue, [])
 
     def test_the_same_session_is_queued_only_once(self):
         first, second = 'session_20260101-000000', 'session_20260102-000000'
         self.put_frames(first, 1)
         self.put_frames(second, 1)
-        gate = threading.Event()
-        manager = self.manager(build_fn=lambda **kw: gate.wait(5) or None)
+        manager, gate, built = self.gated_manager()
         manager.enqueue_session(first)
         manager.enqueue_session(second)
         manager.enqueue_session(second)
         self.assertEqual(len(manager._queue), 1)
         gate.set()
+        join_builds(manager)
+        self.assertEqual(built, [first + '.avi', second + '.avi'])
 
     def test_permanently_rejected_queued_session_does_not_block_the_rest(self):
         first, empty, third = ('session_20260101-000000', 'session_20260102-000000',
@@ -385,22 +424,12 @@ class SessionBuildTests(Tmp):
         self.put_frames(first, 1)
         os.makedirs(os.path.join(self.dir, empty))              # no frames: 'no_frames'
         self.put_frames(third, 1)
-        gate = threading.Event()
-        built = []
-
-        def build_fn(**kwargs):
-            built.append(kwargs.get('name'))
-            gate.wait(5)
-            return os.path.join(self.dir, kwargs['name'])
-
-        manager = self.manager(build_fn=build_fn)
+        manager, gate, built = self.gated_manager()
         manager.enqueue_session(first)
         manager.enqueue_session(empty)
         manager.enqueue_session(third)
         gate.set()
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline and third + '.avi' not in built:
-            time.sleep(0.01)
+        join_builds(manager)
         self.assertEqual(built, [first + '.avi', third + '.avi'])
 
     def test_enqueue_of_an_unknown_session_returns_false_and_queues_nothing(self):
@@ -412,15 +441,18 @@ class SessionBuildTests(Tmp):
         first, second = 'session_20260101-000000', 'session_20260102-000000'
         self.put_frames(first, 1)
         self.put_frames(second, 1)
-        gate = threading.Event()
-        manager = self.manager(build_fn=lambda **kw: gate.wait(5) or None)
+        manager, gate, built = self.gated_manager()
         manager.enqueue_session(first)
         manager.enqueue_session(second)
         self.assertIsNotNone(manager._retry_timer)
-        gate.set()
-        manager.stop()
+        # Stop while the first build is still blocked, so it cannot drain the
+        # queue first; then let it end.
+        manager.stop(timeout=0)
         self.assertEqual(manager._queue, [])
         self.assertIsNone(manager._retry_timer)
+        gate.set()
+        join_builds(manager)
+        self.assertEqual(built, [first + '.avi'])
 
 
 class ApiTests(Tmp):

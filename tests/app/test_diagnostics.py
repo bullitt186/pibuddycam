@@ -6,7 +6,6 @@ no process, journal, or device is touched.
 import subprocess
 import sys
 import threading
-import time
 import unittest
 from pathlib import Path
 
@@ -164,7 +163,8 @@ class ProviderTests(unittest.TestCase):
 
     def test_refresh_is_synchronous_and_fresh(self):
         provider = diagnostics.DiagnosticsProvider(
-            runner=FakeRunner(stdout='journal line\n'), clock=lambda: 1.0)
+            runner=FakeRunner(stdout='journal line\n'), clock=lambda: 1.0, monotonic=lambda: 1.0
+        )
         document = provider.refresh()
         self.assertTrue(document['ok'])
         snapshot = provider.snapshot()
@@ -173,23 +173,28 @@ class ProviderTests(unittest.TestCase):
         self.assertIn('journal line', snapshot['text'])
 
     def test_call_starts_a_background_refresh(self):
-        started = threading.Event()
+        release = threading.Event()
+        landed = threading.Event()
 
         class BlockingRunner(FakeRunner):
             def __call__(self, args, timeout):
-                started.set()
+                release.wait(60.0)     # only stops a hung test
                 return super().__call__(args, timeout)
 
-        provider = diagnostics.DiagnosticsProvider(runner=BlockingRunner(stdout='x'))
+        class Provider(diagnostics.DiagnosticsProvider):
+            def refresh(self, secrets=()):
+                document = super().refresh(secrets)
+                landed.set()
+                return document
+
+        provider = Provider(runner=BlockingRunner(stdout='x'))
+        self.addCleanup(release.set)
         first = provider(secrets=())
+        # The refresh cannot have finished: the call did not wait for it.
         self.assertFalse(first['available'])
-        self.assertTrue(started.wait(2.0))
-        # Wait for the refresh to land.
-        deadline = time.monotonic() + 2.0
-        while time.monotonic() < deadline:
-            if provider.snapshot()['available']:
-                break
-            time.sleep(0.01)
+        release.set()
+        # The time-out only stops a hung test.
+        self.assertTrue(landed.wait(60.0))
         self.assertTrue(provider.snapshot()['available'])
 
     def test_stop_is_idempotent_and_never_raises(self):
