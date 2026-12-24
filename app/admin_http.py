@@ -1643,7 +1643,10 @@ class _AdminAppCore:
         try:
             result = self._mqtt_probe(config)
         except Exception as e:  # noqa: BLE001 - a tester must never crash a request
-            log.warning(f'admin_http: mqtt broker test failed: {type(e).__name__}')
+            log.warning(
+                f'admin_http: mqtt broker test failed: '
+                f'{admin_auth.error_text(e, (password, username, uri))}'
+            )
             result = (False, 'mqtt test failed')
         if isinstance(result, (tuple, list)) and len(result) == 2:
             ok, reason = result
@@ -1936,7 +1939,7 @@ class _AdminAppCore:
         try:
             ok, reason = scan()
         except Exception as e:  # noqa: BLE001 - never leak internals
-            log.warning(f'admin_http: setup scan failed: {type(e).__name__}')
+            log.warning(f'admin_http: setup scan failed: {admin_auth.error_text(e)}')
             ok, reason = False, 'wifi scan failed'
         networks = _scan_entries(getattr(wizard, 'wifi_scan_results', ()))
         return self._json(request, 200, {
@@ -1974,7 +1977,11 @@ class _AdminAppCore:
         try:
             result = wizard.submit(step, body_data)
         except Exception as e:  # noqa: BLE001 - never leak internals/secrets
-            log.warning(f'admin_http: setup step {step} failed: {type(e).__name__}')
+            submitted = tuple(v for v in body_data.values() if isinstance(v, str))
+            log.warning(
+                f'admin_http: setup step {step} failed: '
+                f'{admin_auth.error_text(e, submitted + self._known_secrets())}'
+            )
             return self._error(request, 400, 'step failed')
 
         if not result.ok:
@@ -1997,7 +2004,10 @@ class _AdminAppCore:
         try:
             result = wizard.finish(camera_running=body_data.get('camera_running'))
         except Exception as e:  # noqa: BLE001
-            log.warning(f'admin_http: setup finish failed: {type(e).__name__}')
+            log.warning(
+                f'admin_http: setup finish failed: '
+                f'{admin_auth.error_text(e, self._known_secrets())}'
+            )
             return self._error(request, 400, 'finish failed')
         if not result.ok:
             return self._json(request, 400, {'ok': False, 'reason': result.reason})

@@ -33,6 +33,7 @@ import stat
 import subprocess
 import sys
 
+import admin_auth
 import admin_tls
 import config_schema
 import migrations
@@ -239,7 +240,7 @@ def _apply_hostname(device_path=None, runner=subprocess.run):
     except (config_schema.ConfigError, network_settings.ValidationError):
         return False
     except Exception as e:  # noqa: BLE001 - never block the settings restore
-        log.warning(f'persist: could not read the hostname: {type(e).__name__}')
+        log.warning(f'persist: could not read the hostname: {admin_auth.error_text(e)}')
         return False
     if not name:
         return False
@@ -249,7 +250,7 @@ def _apply_hostname(device_path=None, runner=subprocess.run):
             capture_output=True, text=True, timeout=15,
         )
     except (OSError, subprocess.SubprocessError) as e:
-        log.warning(f'persist: hostnamectl failed: {type(e).__name__}')
+        log.warning(f'persist: hostnamectl failed: {admin_auth.error_text(e)}')
         return False
     if result.returncode != 0:
         log.warning(f'persist: hostnamectl exited {result.returncode}')
@@ -270,7 +271,7 @@ def _apply_timezone(runner=subprocess.run, data=None):
         settings = settings_store.load() if data is None else data
         name = settings.get('timezone') if isinstance(settings, dict) else ''
     except Exception as e:  # noqa: BLE001 - never block the settings restore
-        log.warning(f'persist: could not read the time zone: {type(e).__name__}')
+        log.warning(f'persist: could not read the time zone: {admin_auth.error_text(e)}')
         return False
     if not name or not timezone.valid_zone_name(name):
         return False
@@ -278,7 +279,7 @@ def _apply_timezone(runner=subprocess.run, data=None):
         result = runner(['timedatectl', 'set-timezone', name],
                         capture_output=True, text=True, timeout=15)
     except (OSError, subprocess.SubprocessError) as e:
-        log.warning(f'persist: timedatectl failed: {type(e).__name__}')
+        log.warning(f'persist: timedatectl failed: {admin_auth.error_text(e)}')
         return False
     if result.returncode != 0:
         log.warning(f'persist: timedatectl exited {result.returncode}')
@@ -301,12 +302,12 @@ def _restore_time_sync(runner=subprocess.run):
     try:
         ntp_apply.apply(restart=lambda: None)
     except Exception as e:  # noqa: BLE001 - never block the settings restore
-        log.warning(f'persist: NTP drop-in failed: {type(e).__name__}')
+        log.warning(f'persist: NTP drop-in failed: {admin_auth.error_text(e)}')
     try:
         runner(['systemctl', 'try-restart', ntp_apply.UNIT],
                capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError) as e:
-        log.warning(f'persist: could not restart timesyncd: {type(e).__name__}')
+        log.warning(f'persist: could not restart timesyncd: {admin_auth.error_text(e)}')
     return mounted
 
 

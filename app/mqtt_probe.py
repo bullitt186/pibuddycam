@@ -35,6 +35,7 @@ import ssl
 import threading
 import urllib.parse
 
+import admin_auth
 import mqtt_service
 
 log = logging.getLogger('pibuddycam.mqtt_probe')
@@ -204,11 +205,20 @@ def _safe_reason(reason, config):
     depth for a reason supplied by an injected backend, so a password or
     username can never be echoed (AC-23 tail).
     """
-    text = _bounded_reason(reason)
-    for secret in (getattr(config, 'password', ''), getattr(config, 'username', '')):
-        if isinstance(secret, str) and secret:
-            text = text.replace(secret, '<redacted>')
-    return text
+    return admin_auth.scrub_text(_bounded_reason(reason), _secrets(config))
+
+
+def _secrets(config):
+    """Return the configured values that must not reach a reason or the log."""
+    return (
+        getattr(config, 'password', ''),
+        getattr(config, 'username', ''),
+    )
+
+
+def _error_text(error, config):
+    """Return the log text of a probe exception without the broker credentials."""
+    return admin_auth.error_text(error, (*_secrets(config), getattr(config, 'uri', '')))
 
 
 def _probe_topic(config):
@@ -242,7 +252,7 @@ def probe(config, *, backend_factory=None, timeout=DEFAULT_TIMEOUT,
             tls_handshake=tls_handshake,
         )
     except Exception as e:  # noqa: BLE001 - the probe must never raise
-        log.debug('mqtt_probe: unexpected failure: %s', type(e).__name__)
+        log.warning('mqtt_probe: unexpected failure: %s', _error_text(e, config))
         return False, 'mqtt probe failed'
 
 
@@ -261,7 +271,7 @@ def _probe(config, *, backend_factory, timeout, resolve, connect, tls_handshake)
     except (MqttClientUnavailable, ImportError):
         return False, 'mqtt client unavailable'
     except Exception as e:  # noqa: BLE001
-        log.debug('mqtt_probe: backend unavailable: %s', type(e).__name__)
+        log.warning('mqtt_probe: backend unavailable: %s', _error_text(e, config))
         return False, 'mqtt client unavailable'
 
     resolver = resolve or _default_resolve
@@ -300,7 +310,7 @@ def _probe(config, *, backend_factory, timeout, resolve, connect, tls_handshake)
         except ProbeStepError as e:
             return False, _safe_reason(e.reason, config)
         except Exception as e:  # noqa: BLE001
-            log.debug('mqtt_probe: connect failed: %s', type(e).__name__)
+            log.warning('mqtt_probe: connect failed: %s', _error_text(e, config))
             return False, 'authentication failed'
 
         topic = _probe_topic(config)
@@ -309,7 +319,7 @@ def _probe(config, *, backend_factory, timeout, resolve, connect, tls_handshake)
         except ProbeStepError as e:
             return False, _safe_reason(e.reason, config)
         except Exception as e:  # noqa: BLE001
-            log.debug('mqtt_probe: publish failed: %s', type(e).__name__)
+            log.warning('mqtt_probe: publish failed: %s', _error_text(e, config))
             return False, 'publish failed'
 
         try:
@@ -317,7 +327,7 @@ def _probe(config, *, backend_factory, timeout, resolve, connect, tls_handshake)
         except ProbeStepError as e:
             return False, _safe_reason(e.reason, config)
         except Exception as e:  # noqa: BLE001
-            log.debug('mqtt_probe: subscribe failed: %s', type(e).__name__)
+            log.warning('mqtt_probe: subscribe failed: %s', _error_text(e, config))
             return False, 'subscribe failed'
     finally:
         try:

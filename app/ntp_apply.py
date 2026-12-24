@@ -22,6 +22,7 @@ import os
 import subprocess
 import sys
 
+import admin_auth
 import config_schema
 
 log = logging.getLogger('pibuddycam.ntp_apply')
@@ -110,7 +111,7 @@ def _restart(runner=subprocess.run):
     try:
         runner(['systemctl', 'try-restart', UNIT], check=False, timeout=30)
     except (OSError, subprocess.SubprocessError) as e:
-        log.warning(f'ntp_apply: could not restart {UNIT}: {e.__class__.__name__}')
+        log.warning(f'ntp_apply: could not restart {UNIT}: {admin_auth.error_text(e)}')
 
 
 def apply(*, dhcp=None, device_path=None, dropin_path=DROPIN_PATH,
@@ -125,14 +126,14 @@ def apply(*, dhcp=None, device_path=None, dropin_path=DROPIN_PATH,
         try:
             write_dhcp(dhcp, dhcp_path)
         except OSError as e:
-            log.warning(f'ntp_apply: could not store DHCP servers: {e.__class__.__name__}')
+            log.warning(f'ntp_apply: could not store DHCP servers: {admin_auth.error_text(e)}')
     else:
         dhcp = read_dhcp(dhcp_path)
     servers = resolve_servers(configured_servers(device_path), dhcp)
     try:
         changed = write_dropin(servers, dropin_path)
     except OSError as e:
-        log.warning(f'ntp_apply: could not write the drop-in: {e.__class__.__name__}')
+        log.warning(f'ntp_apply: could not write the drop-in: {admin_auth.error_text(e)}')
         return servers
     if changed:
         restart()

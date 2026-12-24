@@ -285,7 +285,18 @@ class WizardSession:
             try:
                 ok, reason = handler(data)
             except Exception as e:  # noqa: BLE001 - never leak internals/secrets
-                log.warning(f'setup_wizard: step {step} failed: {e}')
+                submitted = tuple(v for v in data.values() if isinstance(v, str))
+                staged = (
+                    self.token,
+                    self.wifi.get('psk'),
+                    self.mqtt.get('password'),
+                    self.mqtt.get('username'),
+                    self.admin_hash,
+                )
+                log.warning(
+                    f'setup_wizard: step {step} failed: '
+                    f'{admin_auth.error_text(e, submitted + staged)}'
+                )
                 ok, reason = False, 'step failed'
             if not ok:
                 return StepResult(False, reason, step)
@@ -411,7 +422,10 @@ class WizardSession:
             try:
                 token = self.qr_decoder(data.get('qr'))
             except Exception as e:  # noqa: BLE001 - decoder must never raise
-                log.warning(f'setup_wizard: QR decoder failed: {e}')
+                log.warning(
+                    f'setup_wizard: QR decoder failed: '
+                    f'{admin_auth.error_text(e, (data.get("qr"),))}'
+                )
                 return False, 'QR pairing failed'
             if not isinstance(token, str) or not token.strip():
                 return False, 'QR payload did not contain a registration token'
@@ -542,7 +556,10 @@ class WizardSession:
             )
             result = self.mqtt_tester(config)
         except Exception as e:  # noqa: BLE001 - a tester must never raise
-            log.warning(f'setup_wizard: mqtt broker test failed: {type(e).__name__}')
+            log.warning(
+                f'setup_wizard: mqtt broker test failed: '
+                f'{admin_auth.error_text(e, (password, username, uri))}'
+            )
             return False, 'mqtt connection test failed'
         if isinstance(result, (tuple, list)) and len(result) == 2:
             ok, reason = result
@@ -691,7 +708,7 @@ class WizardSession:
             return state.state
         except Exception as e:  # noqa: BLE001 - finalize must never fail a finish
             log.warning(
-                f'setup_wizard: could not finalize provisioning: {type(e).__name__}'
+                f'setup_wizard: could not finalize provisioning: {admin_auth.error_text(e)}'
             )
             return self.provisioning_state
 
@@ -805,7 +822,7 @@ class WizardSession:
             started = self.start_camera()
         except Exception as e:  # noqa: BLE001 - never leak internals
             log.warning(
-                f'setup_wizard: camera target failed to start: {type(e).__name__}'
+                f'setup_wizard: camera target failed to start: {admin_auth.error_text(e)}'
             )
             started = False
         if started is False:
@@ -830,7 +847,7 @@ class WizardSession:
             return self.activate_station(ssid, psk)
         except Exception as e:  # noqa: BLE001 - activation must never raise
             log.warning(
-                f'setup_wizard: station activation failed: {type(e).__name__}'
+                f'setup_wizard: station activation failed: {admin_auth.error_text(e, (psk,))}'
             )
             return False
 
@@ -846,7 +863,7 @@ class WizardSession:
                 provisioning.setup_ssid(self.device_id), ifname=self.ifname
             )
         except Exception as e:  # noqa: BLE001 - restart must never raise
-            log.warning(f'setup_wizard: hotspot restart failed: {type(e).__name__}')
+            log.warning(f'setup_wizard: hotspot restart failed: {admin_auth.error_text(e)}')
             return 'hotspot restart failed'
         if not result.ok:
             return 'hotspot restart failed'

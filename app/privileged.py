@@ -24,10 +24,12 @@ Stdlib only, and importing this module runs no command. The injectable
 the tests replace it with a fake.
 """
 import dataclasses
+import json
 import logging
 import subprocess
 import time
 
+import admin_auth
 import hotspot
 
 log = logging.getLogger('pibuddycam.privileged')
@@ -129,6 +131,18 @@ def _returncode(result):
     return value if isinstance(value, int) else 1
 
 
+def _stdin_secrets(text):
+    """Return the secrets carried on stdin: a PSK, or a request holding one."""
+    if not text:
+        return ()
+    try:
+        body = json.loads(text)
+    except ValueError:
+        return (text,)
+    psk = body.get('psk') if isinstance(body, dict) else None
+    return (text, psk)
+
+
 def _invoke(verb, *extra, input=None, runner=None, timeout=None, capture=False):
     """Invoke ``verb`` through the helper and normalize the outcome.
 
@@ -149,7 +163,7 @@ def _invoke(verb, *extra, input=None, runner=None, timeout=None, capture=False):
     except OSError:
         return PrivilegedResult(False, 'privileged helper unavailable')
     except Exception as e:  # noqa: BLE001 - privileged control must never raise
-        log.warning(f'privileged: runner failed: {type(e).__name__}')
+        log.warning(f'privileged: runner failed: {admin_auth.error_text(e, _stdin_secrets(input))}')
         return PrivilegedResult(False, 'privileged action failed')
     returncode = _returncode(result)
     if returncode != 0:

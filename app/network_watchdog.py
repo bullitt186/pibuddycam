@@ -29,6 +29,7 @@ import os
 import sys
 import time
 
+import admin_auth
 import network_apply
 import network_settings
 import wifi_station
@@ -80,7 +81,7 @@ def save_state(state, path=STATE_PATH):
         os.chmod(tmp, 0o600)
         os.replace(tmp, path)
     except OSError as e:
-        log.warning(f'network_watchdog: could not save state: {e.__class__.__name__}')
+        log.warning(f'network_watchdog: could not save state: {admin_auth.error_text(e)}')
 
 
 def _start_hotspot():
@@ -139,7 +140,7 @@ def tick(*, runner=None, clock=time.time, minutes=None, state_path=STATE_PATH,
     try:
         started = start_hotspot()
     except Exception as e:  # noqa: BLE001 - the watchdog must never raise
-        log.warning(f'network_watchdog: hotspot start failed: {e.__class__.__name__}')
+        log.warning(f'network_watchdog: hotspot start failed: {admin_auth.error_text(e)}')
         started = False
     if not started:
         # Try again next minute instead of waiting another full threshold.
@@ -164,7 +165,7 @@ def _retry_station(runner, state, state_path, result_path, ifname, start_hotspot
         try:
             stop_hotspot()
         except Exception as e:  # noqa: BLE001
-            log.warning(f'network_watchdog: hotspot stop failed: {e.__class__.__name__}')
+            log.warning(f'network_watchdog: hotspot stop failed: {admin_auth.error_text(e)}')
         save_state({}, state_path)
         network_apply.write_result(
             network_settings.STATE_APPLIED, 'the network came back; hotspot stopped',
@@ -173,7 +174,7 @@ def _retry_station(runner, state, state_path, result_path, ifname, start_hotspot
     try:
         start_hotspot()
     except Exception as e:  # noqa: BLE001
-        log.warning(f'network_watchdog: hotspot restore failed: {e.__class__.__name__}')
+        log.warning(f'network_watchdog: hotspot restore failed: {admin_auth.error_text(e)}')
     state['last_retry'] = now
     save_state(state, state_path)
     return RECOVERY_FAILED

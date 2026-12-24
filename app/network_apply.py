@@ -31,6 +31,7 @@ import subprocess
 import sys
 import time
 
+import admin_auth
 import network_settings
 import wifi_station
 
@@ -78,7 +79,7 @@ def write_result(state, reason='', path=None, clock=time.time):
         os.chmod(tmp, 0o644)
         os.replace(tmp, path)
     except OSError as e:
-        log.warning(f'network_apply: could not write result: {e.__class__.__name__}')
+        log.warning(f'network_apply: could not write result: {admin_auth.error_text(e)}')
 
 
 def read_request(path=None):
@@ -182,7 +183,7 @@ def _restore(path, snapshot, runner):
                 handle.write(snapshot)
             os.replace(tmp, path)
     except OSError as e:
-        log.warning(f'network_apply: snapshot restore failed: {e.__class__.__name__}')
+        log.warning(f'network_apply: snapshot restore failed: {admin_auth.error_text(e)}')
         return False
     _text(runner, ['nmcli', 'connection', 'reload'])
     if snapshot is not None:
@@ -246,7 +247,7 @@ def run(request, *, runner=None, ifname=wifi_station.DEFAULT_IFNAME,
     try:
         started = hotspot_fn()
     except Exception as e:  # noqa: BLE001 - last resort must not raise
-        log.warning(f'network_apply: hotspot start failed: {e.__class__.__name__}')
+        log.warning(f'network_apply: hotspot start failed: {admin_auth.error_text(e)}')
     state = network_settings.STATE_HOTSPOT if started else network_settings.STATE_REVERTED
     write_result(state, reason + '; previous network did not come back', result_path, clock)
     return state
@@ -264,7 +265,7 @@ def main(argv=None):
     except (OSError, ValueError) as e:
         # ValueError covers JSON errors and network_settings.ValidationError.
         write_result(network_settings.STATE_REVERTED, 'invalid request')
-        print(f'network_apply: unusable request ({e.__class__.__name__})', file=sys.stderr)
+        print(f'network_apply: unusable request ({admin_auth.error_text(e)})', file=sys.stderr)
         return 1
     run(request)
     return 0

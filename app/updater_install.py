@@ -86,6 +86,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 
 import admin_auth
@@ -520,28 +521,33 @@ def switch_release(paths, staging_dir, version):
         try:
             os.chmod(staging_dir, 0o755)
         except OSError as e:
+            log.warning('updater_install: chmod failed: %s', admin_auth.error_text(e))
             return False, f'release activation failed ({type(e).__name__})'
         previous = _current_target(paths)
         try:
             os.rename(staging_dir, target)
         except OSError as e:
+            log.warning('updater_install: rename failed: %s', admin_auth.error_text(e))
             return False, f'release activation failed ({type(e).__name__})'
         try:
             _atomic_symlink(previous, paths.previous_link)
         except OSError as e:
             # Undo the rename so no inactive release directory is left behind.
             shutil.rmtree(target, ignore_errors=True)
+            log.warning('updater_install: previous symlink failed: %s', admin_auth.error_text(e))
             return False, f'could not update the previous symlink ({type(e).__name__})'
         try:
             _atomic_symlink(target, paths.current_link)
         except OSError as e:
             shutil.rmtree(target, ignore_errors=True)
+            log.warning('updater_install: current symlink failed: %s', admin_auth.error_text(e))
             return False, f'could not update the current symlink ({type(e).__name__})'
         return True, ''
     except OSError as e:
+        log.warning('updater_install: switch_release failed: %s', admin_auth.error_text(e))
         return False, f'release activation failed ({type(e).__name__})'
     except Exception as e:  # noqa: BLE001 - activation must never raise
-        log.debug('updater_install: switch_release failed: %s', type(e).__name__)
+        log.warning('updater_install: switch_release failed: %s', admin_auth.error_text(e))
         return False, 'release activation failed'
 
 
@@ -583,7 +589,7 @@ def recover_interrupted(paths):
     try:
         return _recover_interrupted(paths)
     except Exception as e:  # noqa: BLE001 - recovery must never raise
-        log.debug('updater_install: recover_interrupted failed: %s', type(e).__name__)
+        log.warning('updater_install: recover_interrupted failed: %s', admin_auth.error_text(e))
         return RecoveryReport()
 
 
@@ -660,7 +666,7 @@ def _recover_interrupted(paths):
 # Injectable-call plumbing
 # --------------------------------------------------------------------------- #
 
-def _effect(fn, *args, **kwargs):
+def _effect(fn, *args, log_secrets=(), **kwargs):
     """Call an injected effect; return ``(ok, value_or_reason)``; never raises.
 
     A callable may return ``(ok, value)``, a truthy/falsy scalar, or ``None``
@@ -669,7 +675,7 @@ def _effect(fn, *args, **kwargs):
     try:
         result = fn(*args, **kwargs)
     except Exception as e:  # noqa: BLE001 - a bad callable must not crash the run
-        log.debug('updater_install: effect failed: %s', type(e).__name__)
+        log.warning('updater_install: effect failed: %s', admin_auth.error_text(e, log_secrets))
         return False, f'{type(e).__name__}'
     if isinstance(result, tuple):
         if len(result) == 2:
@@ -684,7 +690,8 @@ def _free_bytes(free_space, path):
     """Return an integer free-space value, or ``None`` on any failure."""
     try:
         value = free_space(path)
-    except Exception:  # noqa: BLE001 - free-space probing must never raise
+    except Exception as e:  # noqa: BLE001 - free-space probing must never raise
+        log.warning('updater_install: free space unknown: %s', admin_auth.error_text(e))
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -815,7 +822,7 @@ def check_for_update(*, current_version, current_image_version,
             force_reinstall=force_reinstall,
         )
     except Exception as e:  # noqa: BLE001 - the check must never raise
-        log.debug('updater_install: check_for_update failed: %s', type(e).__name__)
+        log.warning('updater_install: check_for_update failed: %s', admin_auth.error_text(e))
         return CheckResult(True, CHECK_ERROR, None, 'update check failed', 0.0)
 
 
@@ -857,7 +864,7 @@ def _check_for_update(*, current_version, current_image_version,
             True, CHECK_INVALID, None,
             _redact(str(e) or 'manifest is invalid', ()), now + interval)
     except Exception as e:  # noqa: BLE001 - any parse failure is bounded
-        log.debug('updater_install: manifest parse failed: %s', type(e).__name__)
+        log.warning('updater_install: manifest parse failed: %s', admin_auth.error_text(e))
         _write_last_check(last_check_path, now, CHECK_INVALID)
         return CheckResult(True, CHECK_INVALID, None, 'manifest is invalid',
                            now + interval)
@@ -918,7 +925,7 @@ def _failed(paths, version, secrets, reason):
         _redact(reason, secrets))
 
 
-def _wait_for_health(health_check, clock, sleeper, version):
+def _wait_for_health(health_check, clock, sleeper, version, secrets=()):
     """Poll ``health_check`` until healthy or :data:`HEALTH_TIMEOUT_SECONDS`."""
     deadline = _now(clock) + HEALTH_TIMEOUT_SECONDS
     for _attempt in range(MAX_HEALTH_ATTEMPTS):
@@ -926,7 +933,9 @@ def _wait_for_health(health_check, clock, sleeper, version):
             if _health_ok(health_check(version)):
                 return True
         except Exception as e:  # noqa: BLE001 - an unhealthy probe is a failure
-            log.debug('updater_install: health probe failed: %s', type(e).__name__)
+            log.warning(
+                'updater_install: health probe failed: %s', admin_auth.error_text(e, secrets)
+            )
         now = _now(clock)
         if now >= deadline:
             return False
@@ -986,7 +995,7 @@ def install_update(manifest, *, paths, download, verify_manifest_signature,
             force_reinstall=force_reinstall,
         )
     except Exception as e:  # noqa: BLE001 - the install must never raise
-        log.debug('updater_install: install_update failed: %s', type(e).__name__)
+        log.warning('updater_install: install_update failed: %s', admin_auth.error_text(e, secrets))
         return InstallResult(
             False, INSTALL_FAILED, '', '', False,
             _redact(f'install failed ({type(e).__name__})', secrets))
@@ -1034,6 +1043,7 @@ def _install_update(manifest, *, paths, download, verify_manifest_signature,
             staging = tempfile.mkdtemp(
                 prefix=f'.{version}.staging.', dir=paths.releases_dir)
         except OSError as e:
+            log.warning('updater_install: staging directory failed: %s', admin_auth.error_text(e, secrets))
             return _failed(
                 paths, version, secrets,
                 f'could not create the staging directory ({type(e).__name__})')
@@ -1045,7 +1055,7 @@ def _install_update(manifest, *, paths, download, verify_manifest_signature,
             return _failed(paths, version, secrets, 'insufficient free space')
 
         # --- download + verify BEFORE extracting (steps 3-4) ---------------
-        ok, value = _effect(download, manifest, staging)
+        ok, value = _effect(download, manifest, staging, log_secrets=secrets)
         if not ok:
             return _failed(paths, version, secrets, value or 'bundle download failed')
         bundle_path = (
@@ -1055,13 +1065,13 @@ def _install_update(manifest, *, paths, download, verify_manifest_signature,
         if not os.path.isfile(bundle_path):
             return _failed(paths, version, secrets, 'downloaded bundle is missing')
 
-        ok, reason = _effect(verify_manifest_signature, manifest, staging)
+        ok, reason = _effect(verify_manifest_signature, manifest, staging, log_secrets=secrets)
         if not ok:
             return _failed(
                 paths, version, secrets,
                 reason or 'manifest signature verification failed')
 
-        ok, reason = _effect(verify_bundle_signature, bundle_path)
+        ok, reason = _effect(verify_bundle_signature, bundle_path, log_secrets=secrets)
         if not ok:
             return _failed(
                 paths, version, secrets,
@@ -1075,7 +1085,7 @@ def _install_update(manifest, *, paths, download, verify_manifest_signature,
             return _failed(paths, version, secrets, 'bundle size mismatch')
 
         # SHA-256 is verified inside extract_bundle before decompression.
-        ok, reason = _effect(extract, bundle_path, staging, expected_sha256=sha)
+        ok, reason = _effect(extract, bundle_path, staging, expected_sha256=sha, log_secrets=secrets)
         if not ok:
             return _failed(
                 paths, version, secrets, reason or 'bundle extraction failed')
@@ -1093,39 +1103,39 @@ def _install_update(manifest, *, paths, download, verify_manifest_signature,
             # this quiesce exists to survive). The ``finally`` guard must then
             # bring the runtime back up rather than assume nothing stopped.
             quiesced = True
-            ok, reason = _effect(stop_services)
+            ok, reason = _effect(stop_services, log_secrets=secrets)
             if not ok:
                 return _failed(
                     paths, version, secrets,
                     reason or 'could not quiesce the camera runtime')
 
-        ok, reason = _effect(build_venv, staging, manifest)
+        ok, reason = _effect(build_venv, staging, manifest, log_secrets=secrets)
         if not ok:
             return _failed(
                 paths, version, secrets, reason or 'release venv build failed')
 
-        ok, reason = _effect(preflight, staging, manifest)
+        ok, reason = _effect(preflight, staging, manifest, log_secrets=secrets)
         if not ok:
             return _failed(
                 paths, version, secrets, reason or 'release preflight failed')
 
         # --- atomic switch (step 8) ---------------------------------------
         previous_version = _active_version(paths)
-        ok, reason = _effect(switch, paths, staging, version)
+        ok, reason = _effect(switch, paths, staging, version, log_secrets=secrets)
         if not ok:
             return _failed(
                 paths, version, secrets, reason or 'release activation failed')
         activated = True
 
         # --- restart + health (steps 9-10) --------------------------------
-        ok, reason = _effect(restart_services, version)
+        ok, reason = _effect(restart_services, version, log_secrets=secrets)
         if not ok:
             return _roll_back(
                 paths, version, secrets,
                 reason or 'service restart failed; restored the previous release',
                 restart_services, record_bad)
 
-        if not _wait_for_health(health_check, clock, sleeper, version):
+        if not _wait_for_health(health_check, clock, sleeper, version, secrets):
             return _roll_back(
                 paths, version, secrets,
                 'health checks failed; restored the previous release',
@@ -1133,7 +1143,7 @@ def _install_update(manifest, *, paths, download, verify_manifest_signature,
 
         # --- prune only after a successful health check (step 11) ---------
         protected = tuple(v for v in (version, previous_version) if v)
-        _effect(prune, paths, protected)
+        _effect(prune, paths, protected, log_secrets=secrets)
         return InstallResult(
             True, INSTALL_INSTALLED, version, version,
             bool(getattr(manifest, 'reboot_required', False)), '')
@@ -1144,7 +1154,7 @@ def _install_update(manifest, *, paths, download, verify_manifest_signature,
         # Once ``activated`` is set the success path or ``_roll_back`` owns the
         # restart, so this restore is skipped to avoid a double restart.
         if quiesced and not activated:
-            _effect(restart_services, _active_version(paths) or version)
+            _effect(restart_services, _active_version(paths) or version, log_secrets=secrets)
         # Any failure path removes the staging directory; after a successful
         # switch the staging path no longer exists (it was renamed).
         if staging and os.path.exists(staging):
@@ -1155,8 +1165,8 @@ def _roll_back(paths, version, secrets, reason, restart_services, record_bad):
     """Restore ``previous``, restart it, and mark ``version`` bad."""
     _rollback(paths)
     restored = _active_version(paths)
-    _effect(restart_services, restored or version)
-    _effect(record_bad, version, reason)
+    _effect(restart_services, restored or version, log_secrets=secrets)
+    _effect(record_bad, version, reason, log_secrets=secrets)
     return InstallResult(
         False, INSTALL_ROLLED_BACK, restored, version, False,
         _redact(reason, secrets))
@@ -1324,7 +1334,9 @@ def default_download(manifest, staging_dir):
     except Exception as e:  # noqa: BLE001 - download must never raise
         _remove_file(target)
         _remove_file(signature)
-        log.debug('updater_install: download failed: %s', type(e).__name__)
+        log.warning(
+            'updater_install: download failed: %s', admin_auth.error_text(e, _url_secrets(url))
+        )
         return False, f'bundle download failed ({type(e).__name__})'
     return True, target
 
@@ -1340,6 +1352,7 @@ def default_build_venv(staging_dir, manifest):
             capture_output=True, text=True,
             timeout=COMMAND_TIMEOUT_SECONDS, check=False)
     except Exception as e:  # noqa: BLE001 - venv build must never raise
+        log.warning('updater_install: venv creation failed: %s', admin_auth.error_text(e))
         return False, f'release venv creation failed ({type(e).__name__})'
     if result.returncode != 0:
         return False, f'release venv creation failed (exit {result.returncode})'
@@ -1355,6 +1368,7 @@ def default_build_venv(staging_dir, manifest):
             args, capture_output=True, text=True,
             timeout=COMMAND_TIMEOUT_SECONDS, check=False)
     except Exception as e:  # noqa: BLE001 - dependency install must never raise
+        log.warning('updater_install: dependency install failed: %s', admin_auth.error_text(e))
         return False, f'release dependency install failed ({type(e).__name__})'
     if result.returncode != 0:
         return False, f'release dependency install failed (exit {result.returncode})'
@@ -1388,6 +1402,7 @@ def _run_preflight_command(runner, args, timeout):
     try:
         return runner(list(args), timeout), ''
     except Exception as e:  # noqa: BLE001 - a broken runner is a bounded failure
+        log.warning('updater_install: preflight command failed: %s', admin_auth.error_text(e))
         return None, type(e).__name__
 
 
@@ -1413,9 +1428,9 @@ def _migration_dry_run_script(staging_dir, config_path):
     """Script that parses + migrates the durable device document, secret-free.
 
     Loads ``config_path`` with the release's :mod:`config_schema`, migrates it up
-    to the release's ``SCHEMA_VERSION``, and exits non-zero on any failure. Only
-    the exception *class name* is ever written to stderr, never a document value,
-    so the dry-run cannot leak configuration contents or secrets.
+    to the release's ``SCHEMA_VERSION``, and exits non-zero on any failure. It
+    writes the exception class name to stderr, then the message on the next
+    lines. :mod:`config_schema` guarantees that its messages hold no secret.
     """
     return (
         'import sys\n'
@@ -1427,7 +1442,9 @@ def _migration_dry_run_script(staging_dir, config_path):
         '    _cfg = _c.parse_device(_text)\n'
         '    _c.migrate_device(_cfg, _cfg.get("schema_version", 1))\n'
         'except Exception as _e:\n'
-        '    sys.stderr.write(type(_e).__name__)\n'
+        '    sys.stderr.write(type(_e).__name__ + "\\n")\n'
+        '    if not isinstance(_e, UnicodeError):\n'
+        '        sys.stderr.write(str(_e))\n'
         '    sys.exit(1)\n'
     )
 
@@ -1445,9 +1462,8 @@ def default_preflight(staging_dir, manifest, *, runner=None, python=None,
     4. A **migration dry-run** that parses the durable device document at
        ``config_path`` and runs :func:`config_schema.migrate_device` up to the
        release's ``SCHEMA_VERSION``. A missing document (first install /
-       unclaimed device) skips the dry-run and still passes. The dry-run never
-       prints configuration contents or secrets; only the exception class name
-       reaches the bounded reason.
+       unclaimed device) skips the dry-run and still passes. Only the exception
+       class name reaches the bounded reason; the message goes to the log.
 
     Returns ``(ok, reason)`` and never raises. ``runner(args, timeout)`` is
     injectable so tests never invoke a real subprocess; ``python`` overrides the
@@ -1457,7 +1473,7 @@ def default_preflight(staging_dir, manifest, *, runner=None, python=None,
         return _default_preflight(
             staging_dir, manifest, runner, python, config_path)
     except Exception as e:  # noqa: BLE001 - preflight must never raise
-        log.debug('updater_install: preflight failed: %s', type(e).__name__)
+        log.warning('updater_install: preflight failed: %s', admin_auth.error_text(e))
         return False, 'release preflight failed'
 
 
@@ -1496,9 +1512,12 @@ def _default_preflight(staging_dir, manifest, runner, python, config_path):
 
 
 def _migration_dry_run_reason(result):
-    """Bounded, non-secret reason from the dry-run's stderr (class name only)."""
+    """Log the dry-run's stderr; return a bounded reason with the class name only."""
     base = 'release configuration migration dry-run failed'
-    detail = _bounded_text(getattr(result, 'stderr', ''), MAX_REASON_LENGTH)
+    stderr = getattr(result, 'stderr', '')
+    stderr = stderr if isinstance(stderr, str) else ''
+    log.warning('updater_install: %s: %s', base, admin_auth.scrub_text(stderr))
+    detail = _bounded_text(stderr.split('\n', 1)[0], MAX_REASON_LENGTH)
     if detail and _IDENTIFIER_RE.match(detail):
         return _sanitize(f'{base} ({detail})')
     return base
@@ -1581,6 +1600,7 @@ def _systemctl_units(action, failure):
             capture_output=True, text=True,
             timeout=COMMAND_TIMEOUT_SECONDS, check=False)
     except Exception as e:  # noqa: BLE001 - a service action must never raise
+        log.warning('updater_install: %s: %s', failure, admin_auth.error_text(e))
         return False, f'{failure} ({type(e).__name__})'
     if result.returncode != 0:
         return False, f'{failure} (exit {result.returncode})'
@@ -1681,6 +1701,15 @@ def default_image_version(env=None, build_info_path=None):
     except (ValueError, TypeError):
         return ''
     return value
+
+
+def _url_secrets(url):
+    """Return the parts of ``url`` that may be secret, for :func:`error_text`."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        return (url, parts.username, parts.password, parts.query)
+    except ValueError:
+        return (url,)
 
 
 def _download_to(url, target, limit):
@@ -1801,8 +1830,11 @@ def _cli_check(args):
             with open(manifest_path, 'rb') as handle:
                 payload = handle.read(MAX_MANIFEST_DOWNLOAD_BYTES + 1)
         except Exception as e:  # noqa: BLE001 - fetch failures are reported
-            print(f'updater: could not fetch the update manifest '
-                  f'({type(e).__name__})', file=sys.stderr)
+            print(
+                f'updater: could not fetch the update manifest '
+                f'({admin_auth.error_text(e, _url_secrets(args.manifest_url))})',
+                file=sys.stderr,
+            )
             _write_state(args, display_version,
                          reason=f'manifest fetch failed ({type(e).__name__})')
             return 1
@@ -1877,8 +1909,11 @@ def _cli_install(args):
                 _download_to(args.manifest_url + updater.DEFAULT_SIGNATURE_SUFFIX,
                              sig_path, MAX_MANIFEST_DOWNLOAD_BYTES)
             except Exception as e:  # noqa: BLE001 - fetch failures are reported
-                print(f'updater: could not fetch the update manifest '
-                      f'({type(e).__name__})', file=sys.stderr)
+                print(
+                    f'updater: could not fetch the update manifest '
+                    f'({admin_auth.error_text(e, _url_secrets(args.manifest_url))})',
+                    file=sys.stderr,
+                )
                 _write_state(args, display_version,
                              reason='manifest fetch failed')
                 return 1

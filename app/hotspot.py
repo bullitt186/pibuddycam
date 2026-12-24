@@ -50,6 +50,7 @@ import dataclasses
 import logging
 import subprocess
 
+import admin_auth
 import provisioning
 
 log = logging.getLogger('pibuddycam.hotspot')
@@ -181,9 +182,11 @@ def _run(runner, args, timeout):
     except OSError:
         return None, '', 'network manager tool unavailable'
     except Exception as e:  # noqa: BLE001 - hotspot control must never raise
-        # Log only the class name: an injected runner's exception text could
-        # otherwise carry argv (and a PSK) into the log.
-        log.warning(f'hotspot: runner failed: {type(e).__name__}')
+        # The exception text can quote argv, so the PSK is hidden first.
+        psk = tuple(
+            value for key, value in zip(args, args[1:], strict=False) if key == 'wifi-sec.psk'
+        )
+        log.warning(f'hotspot: runner failed: {admin_auth.error_text(e, psk)}')
         return None, '', 'network manager command failed'
     code = _returncode(result)
     if code != 0:
