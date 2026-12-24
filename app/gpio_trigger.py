@@ -29,6 +29,7 @@ import os
 import struct
 import time
 
+import admin_auth
 import timelapse
 
 log = logging.getLogger('pibuddycam.gpio_trigger')
@@ -413,7 +414,7 @@ class GpioTrigger:
                 name = timelapse.open_session(self._dir, now=self._wall())
             except OSError as e:
                 self._error = 'could not create the session folder'
-                log.warning(f'GPIO session not opened: {e.__class__.__name__}')
+                log.warning(f'GPIO session not opened: {admin_auth.error_text(e)}')
                 return
         changed = not self._recording
         self._recording = True

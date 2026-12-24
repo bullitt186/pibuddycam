@@ -12,6 +12,12 @@ For changes in `app/` and `tests/`. The module map and conventions are in
 - **Privilege.** Anything that needs root becomes a verb of the image's fixed helper
   (`privileged.py` ↔ `image/assets/pibuddycam-priv`). That is an image change; see
   [image-appliance.md](image-appliance.md).
+- **Logging a caught exception.** Log `admin_auth.error_text(e, secrets)`, not the bare type or
+  `str(e)`, and pass every secret that went into the failed call. Log it at `warning`: the
+  programs run at INFO, so a `debug` line is never seen. Where the secrets cannot be
+  listed, log the type and add the file to `TYPE_ONLY` in
+  `tests/app/test_exception_logging_structure.py`; the reason goes into the docstring of
+  `tests/app/test_exception_logging.py`.
 - **Tests.**
   - Put tests in `tests/app/test_<module>.py`, using only the standard library.
   - Changes to `app/web/` or the admin HTTP API also run the Playwright suite

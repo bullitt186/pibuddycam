@@ -46,6 +46,8 @@ import tarfile
 import tempfile
 import urllib.parse
 
+import admin_auth
+
 log = logging.getLogger('pibuddycam.updater')
 
 # --------------------------------------------------------------------------- #
@@ -434,7 +436,8 @@ def _runner_returncode(result):
 
 
 def _runner_failure(exc, timed_out, missing, unavailable, generic):
-    """Map a runner exception to a bounded reason string."""
+    """Map a runner exception to a bounded reason string, and log the cause."""
+    log.warning('updater: %s: %s', generic, admin_auth.error_text(exc))
     if isinstance(exc, subprocess.TimeoutExpired):
         return timed_out
     if isinstance(exc, FileNotFoundError):
@@ -473,7 +476,7 @@ def verify_file(path, *, signature_path=None,
             runner=runner,
         )
     except Exception as e:  # noqa: BLE001 - verification must never raise
-        log.debug('updater: verify_file failed: %s', type(e).__name__)
+        log.warning('updater: verify_file failed: %s', admin_auth.error_text(e))
         return False, 'signature verification failed'
 
 
@@ -583,7 +586,7 @@ def validate_archive_members(members, dest):
     try:
         return _validate_members(members, dest)
     except Exception as e:  # noqa: BLE001 - validation must never raise
-        log.debug('updater: validate_archive_members failed: %s', type(e).__name__)
+        log.warning('updater: validate_archive_members failed: %s', admin_auth.error_text(e))
         return False, 'archive member validation failed'
 
 
@@ -744,7 +747,7 @@ def extract_bundle(archive_path, dest, *, expected_sha256=None, runner=None):
             archive_path, dest,
             expected_sha256=expected_sha256, runner=runner)
     except Exception as e:  # noqa: BLE001 - extraction must never raise
-        log.debug('updater: extract_bundle failed: %s', type(e).__name__)
+        log.warning('updater: extract_bundle failed: %s', admin_auth.error_text(e))
         return False, 'bundle extraction failed'
 
 
@@ -812,13 +815,13 @@ def _extract_bundle(archive_path, dest, *, expected_sha256, runner):
                     os.makedirs(dest, exist_ok=True)
                     archive.extractall(dest, members=members, filter='data')
             except Exception as e:  # noqa: BLE001 - any tar failure is bounded
-                log.debug('updater: tar extraction failed: %s', type(e).__name__)
+                log.warning('updater: tar extraction failed: %s', admin_auth.error_text(e))
                 # Never leave a half-extracted staging tree behind.
                 if created:
                     shutil.rmtree(dest, ignore_errors=True)
                 return False, 'bundle archive could not be extracted'
         except Exception as e:  # noqa: BLE001 - any tar failure is bounded
-            log.debug('updater: tar extraction failed: %s', type(e).__name__)
+            log.warning('updater: tar extraction failed: %s', admin_auth.error_text(e))
             return False, 'bundle archive could not be extracted'
         return True, ''
     finally:
