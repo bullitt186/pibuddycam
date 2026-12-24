@@ -19,10 +19,9 @@ needed here. There is also no STUN/TURN server: this is a same-LAN peer, so
 webrtcbin's default host ICE candidates are sufficient, matching
 ``rtsp_server.py``'s equally simple local-only pipeline.
 
-This module is Pi-only (imports PyGObject/GStreamer) and, like ``webrtc.py``,
-is not exercised by the host unit-test suite; ``local_webrtc_signaling.py``
-holds the pure policy this module is driven by, and is where the automated
-coverage lives.
+This module is Pi-only (imports PyGObject/GStreamer). The host tests run it
+against a fake ``gi`` (``tests/fake_gi.py``), so no real pipeline or media is
+covered; ``local_webrtc_signaling.py`` holds the pure policy it is driven by.
 """
 import asyncio
 import logging
