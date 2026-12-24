@@ -93,7 +93,7 @@ class IcePeer(fake_gi.Peer):
         self.element = None
         self.closed = threading.Event()
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.socket.bind(('0.0.0.0', 0))
+        self.socket.bind((local_address(), 0))
         self.socket.settimeout(0.1)
 
     def offer_sdp(self):
