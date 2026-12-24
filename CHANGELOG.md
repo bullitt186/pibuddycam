@@ -14,13 +14,18 @@ only reaches a device by reflashing; everything else arrives as an OTA update.
 - The image build check now also fails when the console's session module (`admin_auth.py`) or the
   local WebRTC modules are missing from the image, so a packaging mistake is caught at build time
   and not on a camera (#3).
+- For contributors: the console's local WebRTC live video is now tested through the real signaling
+  endpoint, and the browser tests need aiohttp installed. Nothing changes on a camera.
 
 ### Fixed
 - A timelapse that had to wait for another build is no longer sometimes built twice, which left a
   second copy of the same video in the list and on the storage.
-- The log now says why a GPIO trigger, a time zone change or the MQTT shutdown failed, not only the
-  error type. These messages cannot carry secrets; the other handlers keep logging the type only
-  (#6).
+- Where the log named only the type of an error (setup, Wi-Fi, hotspot, MQTT, console, settings,
+  update download and install, and the rest), it now also says why. These lines appear at the
+  normal log level. Passwords, keys, tokens and credentials or query strings in URLs that went into
+  the failed step are hidden. Two diagnostics collection errors still log the type alone, because
+  their message can quote the journal, and the update status messages in the console and Home
+  Assistant are unchanged (#6).
 - When the signaling link to Prusa Connect drops, the camera now stops the old connection's
   background tasks before it opens a new one. Before, a failing disconnect could leave them running,
   one set per reconnect. Whether this also explains the repeated drops is not confirmed (#4).

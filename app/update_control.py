@@ -33,6 +33,7 @@ import os
 import threading
 import time
 
+import admin_auth
 import updater_install
 
 log = logging.getLogger('pibuddycam.update_control')
@@ -303,7 +304,7 @@ class UpdateManager:
             if not _truthy(result):
                 reason = _bounded(getattr(result, 'reason', '') or 'update check failed')
         except Exception as e:  # noqa: BLE001 - a control action must never raise
-            log.warning('update_control: check failed: %s', type(e).__name__)
+            log.warning('update_control: check failed: %s', admin_auth.error_text(e))
             reason = 'update check failed'
         with self._lock:
             self._checking = False
@@ -316,7 +317,7 @@ class UpdateManager:
             if not _truthy(result):
                 reason = _bounded(getattr(result, 'reason', '') or 'update install failed')
         except Exception as e:  # noqa: BLE001
-            log.warning('update_control: install failed: %s', type(e).__name__)
+            log.warning('update_control: install failed: %s', admin_auth.error_text(e))
             reason = 'update install failed'
         with self._lock:
             self._installing = False

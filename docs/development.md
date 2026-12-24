@@ -59,6 +59,13 @@ CI runs it in the `console-e2e` job (with `E2E_REQUIRED=1`, so a missing browser
 skipping) on release pull requests (head branch `release/…`) and nightly, not on every pull request
 (repo-kit ADR-0012). Run it locally when you change `app/web/` or the admin HTTP API.
 
+The local WebRTC scenarios run against a second server, `tests/e2e/webrtc_server.py`, which needs
+aiohttp (`python3 -m pip install --require-hashes -r image/requirements.lock`). It serves the real
+aiohttp adapter and `local_webrtc.py` with a fake GStreamer (`tests/fake_gi.py`), and the browser
+connects ICE to it over the machine's default-route address. It does not cover real GStreamer,
+DTLS, media or H.264 negotiation (Playwright's Chromium has no H.264, so the fake offer lists VP8
+too); check those on a Pi.
+
 The console script is split into ES modules under `app/web/` (`app.js` is the entry point). They
 import each other with `?v=__ASSET_VERSION__`, which the server replaces with the content hash, so
 every new module must also be added to `ASSET_ALLOWLIST` in `admin_http.py`.

@@ -32,6 +32,8 @@ import subprocess
 import sys
 import tempfile
 
+import admin_auth
+
 log = logging.getLogger('pibuddycam.wifi_station')
 
 #: Deterministic NetworkManager station profile name. A stable name lets
@@ -111,9 +113,8 @@ def _run(runner, args, timeout, input=None):
     except OSError:
         return None, '', 'network manager tool unavailable'
     except Exception as e:  # noqa: BLE001 - station setup must never raise
-        # Log only the class name: an injected runner's exception text could
-        # otherwise carry argv into the log.
-        log.warning(f'wifi_station: runner failed: {type(e).__name__}')
+        # argv holds no secret, so its message is safe to log.
+        log.warning(f'wifi_station: runner failed: {admin_auth.error_text(e)}')
         return None, '', 'network manager command failed'
     return _returncode(result), _stdout(result), None
 

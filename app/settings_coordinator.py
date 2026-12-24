@@ -18,6 +18,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Optional
 
+import admin_auth
 import quality
 import quality_control
 import rotation
@@ -412,7 +413,7 @@ class SettingsCoordinator:
         try:
             return handler(value)
         except Exception as e:  # noqa: BLE001 - a bad value must not crash the runtime
-            log.warning(f'settings: mutation {field} raised: {type(e).__name__}')
+            log.warning(f'settings: mutation {field} raised: {admin_auth.error_text(e)}')
             return self._result(False, f'{field} could not be applied')
 
     def _mutate_camera_name(self, value):
