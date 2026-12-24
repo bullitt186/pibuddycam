@@ -18,6 +18,8 @@ only reaches a device by reflashing; everything else arrives as an OTA update.
   endpoint, and the browser tests need aiohttp installed. Nothing changes on a camera.
 
 ### Fixed
+- A timelapse that had to wait for another build is no longer sometimes built twice, which left a
+  second copy of the same video in the list and on the storage.
 - Where the log named only the type of an error (setup, Wi-Fi, hotspot, MQTT, console, settings,
   update download and install, and the rest), it now also says why. These lines appear at the
   normal log level. Passwords, keys, tokens and credentials or query strings in URLs that went into
