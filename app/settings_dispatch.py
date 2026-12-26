@@ -28,6 +28,8 @@ Stdlib only, and no file/network/thread side effects on import.
 import concurrent.futures
 import logging
 
+import admin_auth
+
 log = logging.getLogger('pibuddycam.settings_dispatch')
 
 #: Default bounded wait for a mutation to run on the owning loop. Long enough
@@ -89,7 +91,7 @@ class EventLoopMutationDispatcher:
             log.warning('settings_dispatch: mutation deadline exceeded')
             return self._failure('settings update timed out; refresh to confirm')
         except Exception as e:  # noqa: BLE001 - the caller must get an envelope
-            log.warning('settings_dispatch: mutation failed: %s', type(e).__name__)
+            log.warning('settings_dispatch: mutation failed: %s', admin_auth.error_text(e))
             return self._failure('settings update failed')
 
         return {

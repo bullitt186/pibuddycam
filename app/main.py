@@ -590,7 +590,14 @@ async def info_service_loop(token, fingerprint, server, session, mac, ip, ssid):
         )
 
 
-async def _start_mqtt_service(service, uri):
+def _log_mqtt_unavailable(error, token, secrets_doc):
+    """Say why MQTT could not be set up, without the stored credentials."""
+    stored = secrets_doc.get('mqtt', {})
+    literals = (token, stored.get('username'), stored.get('password'))
+    log.warning(f'MQTT unavailable: {admin_auth.error_text(error, literals)}')
+
+
+async def _start_mqtt_service(service, uri, secrets=()):
     """Connect MQTT without blocking startup (AC-27).
 
     Scheduled as a task and never awaited by :func:`main`: a slow, blackholed,
@@ -606,7 +613,7 @@ async def _start_mqtt_service(service, uri):
             uri,
         )
     except Exception as e:  # noqa: BLE001 - MQTT must never be fatal
-        log.warning(f'MQTT start unavailable: {type(e).__name__}')
+        log.warning(f'MQTT start unavailable: {admin_auth.error_text(e, secrets)}')
 
 
 async def main():
@@ -789,6 +796,7 @@ async def main():
     # WP-UI2/AC-17: broker credentials are redaction literals for the dashboard
     # payload, so a credential can never be echoed even by an unexpected field.
     mqtt_secrets = ()
+    secrets_doc = {}
     try:
         device_doc = config_schema.load_device()
         secrets_doc = config_schema.load_secrets()
@@ -825,12 +833,12 @@ async def main():
             # signaling, snapshots, RTSP, ONVIF, or WebRTC (AC-27). The task
             # reference is kept so it is cancelled on shutdown.
             mqtt_start_task = asyncio.get_event_loop().create_task(
-                _start_mqtt_service(mqtt_service_instance, mqtt_config.uri)
+                _start_mqtt_service(mqtt_service_instance, mqtt_config.uri, (token, *mqtt_secrets))
             )
         else:
             log.info('MQTT disabled or unconfigured; not starting the service')
     except Exception as e:  # noqa: BLE001 - MQTT must never be fatal
-        log.warning(f'MQTT unavailable: {type(e).__name__}')
+        _log_mqtt_unavailable(e, token, secrets_doc)
         mqtt_service_instance = None
 
     async def on_webrtc_offer(request_id, sdp_text):

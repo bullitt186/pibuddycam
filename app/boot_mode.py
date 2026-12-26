@@ -29,6 +29,7 @@ import logging
 import subprocess
 import sys
 
+import admin_auth
 import provisioning
 
 log = logging.getLogger('pibuddycam.boot_mode')
@@ -129,7 +130,7 @@ def start_unit(unit, runner=None):
     except OSError:
         return False, 'systemctl unavailable'
     except Exception as e:  # noqa: BLE001 - boot selection must never raise
-        log.warning(f'boot_mode: runner failed: {type(e).__name__}')
+        log.warning(f'boot_mode: runner failed: {admin_auth.error_text(e)}')
         return False, 'systemctl start failed'
     returncode = getattr(result, 'returncode', 1)
     if not isinstance(returncode, int):

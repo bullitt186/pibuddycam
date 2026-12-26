@@ -19,6 +19,7 @@ import argparse
 import logging
 import sys
 
+import admin_auth
 import hotspot
 import provisioning
 
@@ -30,7 +31,7 @@ def _status(controller, ifname, runner):
     try:
         return controller.status(ifname=ifname, runner=runner)
     except Exception as e:  # noqa: BLE001 - an optional probe must never raise
-        log.warning(f'hotspot_ctl: status failed: {type(e).__name__}')
+        log.warning(f'hotspot_ctl: status failed: {admin_auth.error_text(e)}')
         return None
 
 
@@ -63,13 +64,13 @@ def start(controller=None, *, device_id=None, ifname=hotspot.DEFAULT_IFNAME,
         try:
             controller.stop(ifname=ifname, runner=runner)
         except Exception as e:  # noqa: BLE001 - proceed to start regardless
-            log.warning(f'hotspot_ctl: stale AP stop failed: {type(e).__name__}')
+            log.warning(f'hotspot_ctl: stale AP stop failed: {admin_auth.error_text(e)}')
 
     try:
         # The setup AP is open by design — no PSK is passed (source §4.3).
         result = controller.start(ssid, ifname=ifname, runner=runner)
     except Exception as e:  # noqa: BLE001 - the CLI must never raise
-        log.warning(f'hotspot_ctl: start failed: {type(e).__name__}')
+        log.warning(f'hotspot_ctl: start failed: {admin_auth.error_text(e)}')
         return hotspot.HotspotResult(False, 'hotspot start failed', ifname=ifname)
     if result is None:
         return hotspot.HotspotResult(False, 'hotspot start failed', ifname=ifname)
@@ -82,7 +83,7 @@ def stop(controller=None, *, ifname=hotspot.DEFAULT_IFNAME, runner=None):
     try:
         result = controller.stop(ifname=ifname, runner=runner)
     except Exception as e:  # noqa: BLE001 - the CLI must never raise
-        log.warning(f'hotspot_ctl: stop failed: {type(e).__name__}')
+        log.warning(f'hotspot_ctl: stop failed: {admin_auth.error_text(e)}')
         return hotspot.HotspotResult(False, 'hotspot stop failed', ifname=ifname)
     if result is None:
         return hotspot.HotspotResult(False, 'hotspot stop failed', ifname=ifname)

@@ -30,8 +30,11 @@ Security notes
 import base64
 import hashlib
 import hmac
+import json
+import re
 import secrets
 import time
+import urllib.parse
 
 # --------------------------------------------------------------------------- #
 # Password hashing (scrypt)
@@ -544,6 +547,81 @@ def redact(value, secrets=()):
     if isinstance(value, str):
         return _scrub_string(value, secret_values)
     return value
+
+
+#: Longest exception message :func:`error_text` returns.
+MAX_ERROR_TEXT = 300
+
+#: ``scheme://user:password@`` in a URL quoted by an exception message. A password
+#: typed by hand can hold ``/``, ``?``, quotes or spaces, so this hides up to the
+#: last ``@`` of the word, or of the line when a colon is not followed by a port.
+#: Hiding too much is the safe side.
+_URI_USERINFO = re.compile(
+    r'(\b[a-z][a-z0-9+.-]*://)'
+    r'(?:[^/\s\x27"@:]*:(?!\d{1,5}(?!\w))[^\n]*@|\S*@)',
+    re.IGNORECASE,
+)
+#: The query string of a URL, where a signed download link carries its key. It
+#: ends at whitespace; closing quotes and punctuation stay.
+_URI_QUERY = re.compile(r'(://[^\s\x27"?]*\?)\S+?(?=[\x27"]?[)\],.:;]*(?:\s|$))')
+_PERCENT_ESCAPE = re.compile(r'%[0-9A-F]{2}')
+
+
+def _secret_forms(secret):
+    """Return the ways a message can write ``secret``."""
+    plain = {secret, secret.strip()}
+    forms = set(plain)
+    for value in plain:
+        # JSON, as a request body or a document on stdin carries it.
+        forms.update(
+            json.dumps(value, ensure_ascii=ascii_only)[1:-1] for ascii_only in (True, False)
+        )
+        # Percent-encoded, as a URL carries it (hex digits in either case).
+        encoded = (
+            urllib.parse.quote(value, safe='', errors='replace'),
+            urllib.parse.quote(value, errors='replace'),
+            urllib.parse.quote_plus(value, errors='replace'),
+        )
+        for form in encoded:
+            forms.add(form)
+            forms.add(_PERCENT_ESCAPE.sub(lambda match: match.group(0).lower(), form))
+    # ``repr``, as an argument list quotes a value, also one already encoded.
+    for form in tuple(forms):
+        forms.add(repr(form)[1:-1])
+        forms.add(repr(form.encode('utf-8', 'replace'))[2:-1])
+        forms.add(form.replace('\\', '\\\\').replace("'", "\\'"))
+    forms.discard('')
+    return forms
+
+
+def scrub_text(text, secrets=()):
+    """Return ``text`` as one bounded line without secrets, for the log.
+
+    ``secrets`` are hidden as written and as JSON, percent encoding or ``repr``
+    write them; credentials and query strings inside a URL are hidden too.
+    """
+    literals = set()
+    for secret in _secret_values(secrets):
+        literals |= _secret_forms(secret)
+    # Longest first, so a secret that contains another one is hidden whole.
+    text = _scrub_string(text, sorted(literals, key=len, reverse=True))
+    text = _URI_USERINFO.sub(lambda match: match.group(1) + REDACTED + '@', text)
+    text = _URI_QUERY.sub(lambda match: match.group(1) + REDACTED, text)
+    return ' '.join(text.split())[:MAX_ERROR_TEXT]
+
+
+def error_text(error, secrets=()):
+    """Return ``Type: message`` of an exception as one bounded line for the log.
+
+    ``secrets`` are the secret values that went into the failed call; the message
+    goes through :func:`scrub_text`. A :class:`UnicodeError` keeps only its type,
+    because its message quotes characters of the input.
+    """
+    name = type(error).__name__
+    if isinstance(error, UnicodeError):
+        return name
+    text = scrub_text(str(error), secrets)
+    return f'{name}: {text}' if text else name
 
 
 def redact_dict(mapping, secrets=()):

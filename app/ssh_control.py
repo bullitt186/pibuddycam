@@ -33,6 +33,8 @@ import dataclasses
 import logging
 import subprocess
 
+import admin_auth
+
 log = logging.getLogger('pibuddycam.ssh_control')
 
 #: The documented systemd unit controlled here.
@@ -122,9 +124,8 @@ def _run(runner, args, timeout):
     except OSError:
         return None, '', 'systemctl unavailable'
     except Exception as e:  # noqa: BLE001 - SSH control must never raise
-        # Log only the class name: an injected runner's exception text could
-        # otherwise carry argv into the log.
-        log.warning(f'ssh_control: runner failed: {type(e).__name__}')
+        # argv holds no secret, so its message is safe to log.
+        log.warning(f'ssh_control: runner failed: {admin_auth.error_text(e)}')
         return None, '', 'systemctl command failed'
     return _returncode(result), _stdout(result), None
 

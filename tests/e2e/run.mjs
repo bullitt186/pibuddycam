@@ -25,6 +25,7 @@ import fs from 'node:fs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const SERVER = path.join(__dirname, 'server.py');
+const WEBRTC_SERVER = path.join(__dirname, 'webrtc_server.py');
 const ARTIFACTS = path.join(__dirname, '.artifacts');
 const PASSWORD = 'e2e-admin-password-not-a-secret';
 const BOOT_TIMEOUT_MS = 20000;
@@ -120,9 +121,9 @@ async function waitForVisible(locator, timeout = 8000) {
 /* ------------------------------------------------------------------ */
 /* server lifecycle                                                    */
 /* ------------------------------------------------------------------ */
-function startServer() {
+function startServer(script) {
   return new Promise((resolve, reject) => {
-    const child = spawn('python3', [SERVER, '--host', '127.0.0.1', '--port', '0'], {
+    const child = spawn('python3', [script, '--host', '127.0.0.1', '--port', '0'], {
       cwd: REPO_ROOT,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -184,6 +185,20 @@ async function harnessState(request, base) {
 
 async function counters(request, base) {
   return (await harnessState(request, base)).counters;
+}
+
+async function webrtcState(request, base) {
+  return (await request.get(`${base}/__e2e/webrtc`)).json();
+}
+
+// Waits until the slot is released and pipeline `index` has been set to NULL.
+async function waitForTeardown(request, base, index) {
+  await waitForCount({
+    count: async () => {
+      const state = await webrtcState(request, base);
+      return state.viewers === 0 && state.sessions[index].states.at(-1) === 'NULL' ? 1 : 0;
+    },
+  }, (done) => done === 1);
 }
 
 async function login(page, base) {
@@ -298,142 +313,35 @@ const TESTS = [
     },
   },
   {
-    // Frontend state-machine coverage only: the harness serves the real
-    // admin_http.AdminApp over stdlib http.server, which has no aiohttp
-    // WebSocket support, so /api/live/webrtc is not reachable here (see
-    // local_webrtc_signaling's module docstring). window.WebSocket is
-    // replaced before navigation so the Connect/Cancel/Disconnect and error
-    // UI states can be exercised deterministically without a real signaling
-    // backend or a fabricated SDP negotiation.
-    name: 'local WebRTC connect/cancel/viewer-limit UI state machine',
-    async run({ page, base }) {
-      await page.addInitScript(() => {
-        window.__wsInstances = [];
-        class FakeWebSocket extends EventTarget {
-          constructor(url) {
-            super();
-            this.url = url;
-            this.readyState = FakeWebSocket.OPEN;
-            this.sent = [];
-            window.__wsInstances.push(this);
-            window.__lastWs = this;
-          }
-
-          send(data) {
-            this.sent.push(data);
-          }
-
-          close() {
-            this.readyState = FakeWebSocket.CLOSED;
-            this.dispatchEvent(new Event('close'));
-          }
-
-          // Test-only helper: simulate one server -> browser signaling frame.
-          __serverSend(message) {
-            this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(message) }));
-          }
-        }
-        FakeWebSocket.CONNECTING = 0;
-        FakeWebSocket.OPEN = 1;
-        FakeWebSocket.CLOSING = 2;
-        FakeWebSocket.CLOSED = 3;
-        window.WebSocket = FakeWebSocket;
+    // The real /api/live/webrtc handler and local_webrtc.py over aiohttp
+    // (webrtc_server.py, fake GStreamer) with the browser's own WebSocket and
+    // RTCPeerConnection: offer, answer, candidates and ICE connectivity checks.
+    name: 'local WebRTC negotiates, connects ICE, pauses snapshots and tears down',
+    server: 'webrtc',
+    async run({ page, base, request }) {
+      let frameRequests = 0;
+      page.on('request', (sent) => {
+        if (sent.url().includes('/api/live/frame')) frameRequests += 1;
       });
-
       await login(page, base);
       await waitForVisible(page.locator('#overview-content'));
-
       assertIncludes(
         await page.locator('#live-webrtc-placeholder').textContent(),
         'not connected',
         'initial live video placeholder',
       );
-
-      await page.locator('#live-webrtc-connect').click();
-      await waitForText(page.locator('#live-webrtc-state'), 'Connecting');
-      assertEqual(
-        await page.locator('#live-webrtc-connect').textContent(), 'Cancel',
-        'connect button becomes Cancel while connecting',
-      );
-      assertEqual(
-        await page.evaluate(() => window.__wsInstances.length), 1,
-        'one signaling WebSocket opened',
-      );
-
-      await page.evaluate(() => window.__lastWs.__serverSend({ type: 'error', code: 'viewer_limit' }));
-      await waitForText(page.locator('#live-webrtc-state'), 'Disconnected');
-      assertIncludes(
-        await page.locator('#live-webrtc-detail').textContent(), 'viewer limit',
-        'viewer-limit detail message',
-      );
-      assertEqual(
-        await page.locator('#live-webrtc-connect').textContent(), 'Connect',
-        'connect button resets after the server rejects the viewer',
-      );
-
-      await page.locator('#live-webrtc-connect').click();
-      await waitForText(page.locator('#live-webrtc-state'), 'Connecting');
-      assertEqual(
-        await page.evaluate(() => window.__wsInstances.length), 2,
-        'a fresh signaling WebSocket opens on reconnect',
-      );
-
-      await page.locator('#live-webrtc-connect').click();
-      await waitForText(page.locator('#live-webrtc-state'), 'Idle');
-      assertEqual(
-        await page.evaluate(() => window.__lastWs.readyState), 3,
-        'cancelling closes the in-flight signaling WebSocket',
-      );
-      assertEqual(
-        await page.locator('#live-webrtc-connect').textContent(), 'Connect',
-        'connect button resets after cancel',
-      );
-    },
-  },
-  {
-    // #5: the 1 fps snapshot poll only duplicates the video while WebRTC is live.
-    // RTCPeerConnection and WebSocket are replaced, as in the scenario above.
-    name: 'snapshot poller pauses while local WebRTC is live and resumes after',
-    async run({ page, base }) {
-      await page.addInitScript(() => {
-        class FakeWebSocket extends EventTarget {
-          constructor() {
-            super();
-            this.readyState = 1;
-          }
-
-          send() {}
-
-          close() {
-            this.readyState = 3;
-          }
-        }
-        FakeWebSocket.OPEN = 1;
-        window.WebSocket = FakeWebSocket;
-        window.RTCPeerConnection = class {
-          constructor() {
-            this.iceConnectionState = 'new';
-            window.__pc = this;
-          }
-
-          close() {}
-        };
-      });
-      let frameRequests = 0;
-      page.on('request', (request) => {
-        if (request.url().includes('/api/live/frame')) frameRequests += 1;
-      });
-
-      await login(page, base);
-      await waitForVisible(page.locator('#overview-content'));
       await waitForCount({ count: async () => frameRequests }, (n) => n >= 2);
 
       await page.locator('#live-webrtc-connect').click();
-      await page.evaluate(() => {
-        window.__pc.iceConnectionState = 'connected';
-        window.__pc.oniceconnectionstatechange();
-      });
-      await waitForText(page.locator('#live-webrtc-state'), 'Live');
+      await waitForText(page.locator('#live-webrtc-state'), 'Live', 20000);
+      const live = await webrtcState(request, base);
+      assertEqual(live.viewers, 1, 'one viewer slot held');
+      const [session] = live.sessions;
+      assertIncludes(session.answer, 'm=video 9', 'the browser accepted the video in its answer');
+      assertIncludes(session.answer, 'a=recvonly', 'the browser only receives');
+      assert(session.checks >= 1, 'authenticated ICE connectivity checks');
+      assert(session.remote_candidates >= 1, 'browser candidates reached webrtcbin');
+
       await page.waitForTimeout(300);
       const whileLive = frameRequests;
       await page.waitForTimeout(2500);
@@ -441,7 +349,37 @@ const TESTS = [
 
       await page.locator('#live-webrtc-connect').click();
       await waitForText(page.locator('#live-webrtc-state'), 'Idle');
+      await waitForTeardown(request, base, 0);
       await waitForCount({ count: async () => frameRequests }, (n) => n > whileLive);
+
+      // The slot is free again, and a failure on the camera side reaches the page.
+      await page.locator('#live-webrtc-connect').click();
+      await waitForText(page.locator('#live-webrtc-state'), 'Live', 20000);
+      await request.post(`${base}/__e2e/ice-failed`);
+      await waitForText(page.locator('#live-webrtc-state'), 'Disconnected');
+      await waitForTeardown(request, base, 1);
+    },
+  },
+  {
+    name: 'local WebRTC rejects a second viewer at the limit',
+    server: 'webrtc',
+    async run({ page, base, request }) {
+      await login(page, base);
+      await page.locator('#live-webrtc-connect').click();
+      await waitForText(page.locator('#live-webrtc-state'), 'Live', 20000);
+
+      const second = await page.context().newPage();
+      await second.goto(`${base}/admin`);
+      await waitForVisible(second.locator('#overview-content'));
+      await second.locator('#live-webrtc-connect').click();
+      await waitForText(second.locator('#live-webrtc-detail'), 'viewer limit');
+      assertEqual(
+        await second.locator('#live-webrtc-connect').textContent(), 'Connect',
+        'connect button resets after the server rejects the viewer',
+      );
+      const state = await webrtcState(request, base);
+      assertEqual(state.sessions.length, 1, 'no pipeline for the rejected viewer');
+      assertEqual(state.viewers, 1, 'the first viewer keeps its slot');
     },
   },
   {
@@ -1133,21 +1071,24 @@ async function main() {
   }
 
   let server;
+  let webrtcServer;
   try {
-    server = await startServer();
+    server = await startServer(SERVER);
+    installCleanup(server.child);
+    webrtcServer = await startServer(WEBRTC_SERVER);
+    installCleanup(webrtcServer.child);
   } catch (error) {
     console.error(`E2E FAIL: ${error.message}`);
     process.exit(1);
   }
-  const { child, base } = server;
-  installCleanup(child);
-  console.log(`E2E server: ${base}`);
+  console.log(`E2E servers: ${server.base}, WebRTC ${webrtcServer.base}`);
+  const stopServers = () => Promise.all([server, webrtcServer].map((s) => stopServer(s.child)));
 
   let browser;
   try {
     browser = await playwright.chromium.launch({ headless: !headed });
   } catch (error) {
-    await stopServer(child);
+    await stopServers();
     console.log(`E2E SKIP: Chromium is unavailable (${error.message.split('\n')[0]}).`);
     process.exit(process.env.E2E_REQUIRED === '1' ? 1 : 0);
   }
@@ -1170,6 +1111,7 @@ async function main() {
       await context.tracing.start({ screenshots: true, snapshots: true });
       const page = await context.newPage();
       const request = context.request;
+      const { base } = test.server === 'webrtc' ? webrtcServer : server;
       const severeErrors = [];
       page.on('pageerror', (error) => severeErrors.push(`pageerror: ${error.message}`));
       page.on('console', (message) => {
@@ -1210,7 +1152,7 @@ async function main() {
   try {
     await browser.close();
   } finally {
-    await stopServer(child);
+    await stopServers();
   }
 
   console.log('');

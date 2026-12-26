@@ -7,6 +7,7 @@ handlers of one area so ``admin_http`` stays reviewable. It is imported by
 """
 import logging
 
+import admin_auth
 import config_schema
 import settings_coordinator
 
@@ -334,5 +335,5 @@ class SettingsHandlers:
         try:
             return bool(restart())
         except Exception as e:  # noqa: BLE001 - saving the token must not fail on this
-            log.warning(f'admin_http: camera restart failed: {type(e).__name__}')
+            log.warning(f'admin_http: camera restart failed: {admin_auth.error_text(e)}')
             return False

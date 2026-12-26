@@ -613,6 +613,9 @@ class Environment:
     (no seeded configuration); the default is a claimed console.
     """
 
+    #: Set by ``webrtc_server.py``; this stdlib transport cannot upgrade to a WebSocket.
+    webrtc_viewers = None
+
     def __init__(self, media='default', scenarios=None, mode='admin'):
         self.root = tempfile.TemporaryDirectory(prefix='pibuddycam-e2e-')
         base = Path(self.root.name)
@@ -708,6 +711,7 @@ class Environment:
             application_version_fn=lambda: '1.2.3',
             hostname_fn=lambda: 'pibuddycam-e2e',
             network_controller=self.network,
+            local_webrtc_viewers=self.webrtc_viewers,
         )
 
     def _build_setup_app(self):
